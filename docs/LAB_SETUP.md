@@ -1,0 +1,49 @@
+# Lab setup
+
+What to check and configure on the arms before the bridge is used. Facts here come from the research in `docs/research/` and should be confirmed on the actual arms.
+
+## 1. Record each arm (about five minutes at each pendant)
+
+Take a photo of each item.
+
+- **Software version.** Menu in the top-right corner of PolyScope, then About.
+- **Safety checksum.** The small code in the top-right corner.
+- **Network services.** Settings, then Security, then Services (from PolyScope 5.17). Older versions may not have this screen.
+- **Control box label.** Model and serial. PolyScope X only runs on a CB5.6 box.
+- **Arm serial.** On the label at the base. Arms from serial 20245202450 onward have a female tool connector, earlier arms a male one. The 2022 arms should be male.
+
+## 2. Update the software
+
+- PolyScope 5.17.0 to 5.25.0 is covered by a UR safety notice (March 2026). Services shown as disabled can stay running, and remote commands may not be rejected during manual pendant use.
+- CVE-2026-8153 is an unauthenticated command injection in the Dashboard Server before 5.25.1.
+- Target **5.26 LTS** on both arms. Arms bought in 2022 and never updated are likely below 5.17. They avoid the safety notice but still have the CVE, and network services may be on by default.
+
+## 3. Network
+
+- One small switch per arm, no uplink, no link between the arms.
+- A fixed IP plan per arm, written on a setup card kept at the arm.
+- Enable only the network services the bridge needs, limited to that arm's subnet.
+- Students need an Ethernet adapter and a static IP. The setup card should cover macOS and Windows.
+
+## 4. Safety configuration
+
+- Speed and force limits, reduced mode, and safety planes are part of the installation file and are protected by the safety password.
+- They can be prepared in URSim and copied to the arm on USB, but each arm asks for confirmation on its own pendant. The Dashboard Server refuses to load an installation that needs safety confirmation, so a laptop cannot push new limits by itself.
+- Expect one installation file per arm, because safety planes depend on where each arm sits.
+- Write each arm's safety checksum on its setup card so anyone can check that nothing changed.
+- Network, services, and passwords are general settings and are likely set separately on each pendant. Not confirmed.
+
+## 5. Before any supervised run
+
+- Pendant in Local mode until the run starts.
+- Simulation evidence from the group, and a spoken explanation of what the arm will do.
+- Reduced speed for the first run.
+- Someone at the pendant with the emergency stop within reach.
+
+## 6. Still to test on the arms
+
+- Whether Local mode blocks `ur_rtde` control.
+- Whether `ur_rtde` needs Remote Control mode.
+- Servo settings that are smooth on a UR10e.
+- Force thresholds for push, tap, and lean.
+- Clamping risk where the arms sit close to walls or furniture, as part of the risk assessment.

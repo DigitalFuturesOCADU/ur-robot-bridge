@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UR10e Starter Setups</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one reading column of review notes, widening to a two-column card grid for the six setups. */
+:root {
+  --paper: #f3f4f1;
+  --surface: #ffffff;
+  --ink: #1b2126;
+  --muted: #5b666e;
+  --line: #d5d9d6;
+  --accent: #c8501a;       /* floor-marking orange */
+  --accent-soft: #f7e3d8;
+  --sim: #1f6f6b;          /* works in the simulator */
+  --sim-soft: #dcefed;
+  --real: #8a3b12;         /* needs the physical arm */
+  --real-soft: #f4e0d3;
+  --test: #6b5a12;         /* needs a hands-on test */
+  --test-soft: #f1ebcd;
+  --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #14181b;
+    --surface: #1c2226;
+    --ink: #e7ebe8;
+    --muted: #9aa5ab;
+    --line: #313a40;
+    --accent: #f08a4f;
+    --accent-soft: #3a2619;
+    --sim: #6fcfc8;
+    --sim-soft: #17322f;
+    --real: #f0a878;
+    --real-soft: #3a2518;
+    --test: #dcc866;
+    --test-soft: #332d12;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #14181b;
+  --surface: #1c2226;
+  --ink: #e7ebe8;
+  --muted: #9aa5ab;
+  --line: #313a40;
+  --accent: #f08a4f;
+  --accent-soft: #3a2619;
+  --sim: #6fcfc8;
+  --sim-soft: #17322f;
+  --real: #f0a878;
+  --real-soft: #3a2518;
+  --test: #dcc866;
+  --test-soft: #332d12;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.55;
+}
+main {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 40px 20px 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 48px;
+}
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.15; }
+h1 { font-size: clamp(1.9rem, 4.5vw, 2.7rem); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.4rem; font-weight: 700; }
+h3 { font-size: 1.1rem; font-weight: 700; }
+p { margin: 0; }
+.prose { max-width: 65ch; display: flex; flex-direction: column; gap: 12px; }
+.muted { color: var(--muted); }
+code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  background: var(--accent-soft);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+section { display: flex; flex-direction: column; gap: 20px; }
+
+/* Header */
+header { display: flex; flex-direction: column; gap: 14px; border-bottom: 3px solid var(--accent); padding-bottom: 28px; }
+.course { font-family: var(--font-mono); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.lede { font-size: 1.1rem; max-width: 62ch; }
+.status-note {
+  max-width: 65ch;
+  background: var(--test-soft);
+  color: var(--ink);
+  border-left: 4px solid var(--test);
+  padding: 10px 14px;
+  font-size: 0.95rem;
+}
+
+/* Chips */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.chip.sim { background: var(--sim-soft); color: var(--sim); border-color: var(--sim); }
+.chip.real { background: var(--real-soft); color: var(--real); border-color: var(--real); }
+.chip.test { background: var(--test-soft); color: var(--test); border-color: var(--test); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 0.88rem; color: var(--muted); align-items: center; }
+.legend span { display: inline-flex; gap: 6px; align-items: center; }
+
+/* System diagram */
+.flow { display: grid; grid-template-columns: 1fr auto 1.15fr auto 1fr; gap: 12px; align-items: stretch; }
+.node {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.node.core { border: 2px solid var(--accent); }
+.node h3 { font-size: 1rem; }
+.node ul { margin: 0; padding-left: 18px; font-size: 0.92rem; display: flex; flex-direction: column; gap: 2px; }
+.node .who { font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.link {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+  text-align: center;
+  min-width: 84px;
+}
+.link .arrow { font-size: 1.3rem; color: var(--accent); line-height: 1; }
+@media (max-width: 820px) {
+  .flow { grid-template-columns: 1fr; }
+  .link { flex-direction: row; gap: 10px; min-width: 0; }
+  .link .arrow { transform: rotate(90deg); }
+}
+
+/* Foundation list */
+.parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.part { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.part strong { font-family: var(--font-display); font-size: 1rem; }
+.part p { font-size: 0.93rem; }
+
+/* Setup cards */
+.setups { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.setup {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--ink);
+  border-radius: 6px;
+  padding: 18px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.setup-head { display: flex; gap: 12px; align-items: baseline; }
+.num { font-family: var(--font-mono); font-size: 0.85rem; color: var(--accent); font-weight: 500; }
+.setup dl { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.setup dt { font-family: var(--font-mono); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.setup dd { margin: 2px 0 0; font-size: 0.94rem; }
+.setup .chips { margin-top: auto; padding-top: 4px; }
+
+/* Messages table */
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 0.92rem; }
+th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--font-mono); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 500; }
+tr:last-child td { border-bottom: 0; }
+td code { background: none; padding: 0; font-size: 0.86rem; white-space: nowrap; }
+
+/* Ordered steps */
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; counter-reset: step; max-width: 72ch; }
+.steps li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 12px 16px;
+}
+.steps li::before {
+  content: counter(step);
+  font-family: var(--font-mono);
+  font-weight: 500;
+  color: var(--accent);
+  font-size: 1.05rem;
+}
+.steps strong { font-family: var(--font-display); }
+.steps p { font-size: 0.94rem; }
+
+/* Checklists */
+.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-width: 72ch; }
+.checks li {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 12px;
+  align-items: start;
+  font-size: 0.96rem;
+}
+.checks li::before {
+  content: "";
+  width: 14px; height: 14px;
+  margin-top: 5px;
+  border: 2px solid var(--accent);
+  border-radius: 3px;
+}
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 32px; }
+.two > div { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.layers { display: flex; flex-direction: column; gap: 10px; max-width: 78ch; }
+.layer {
+  display: grid;
+  grid-template-columns: 82px 1fr;
+  gap: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left-width: 5px;
+  border-radius: 6px;
+  padding: 14px 16px;
+  align-items: start;
+}
+.layer h3 { font-size: 1rem; margin-bottom: 4px; }
+.layer p { font-size: 0.94rem; }
+.layer .tag { font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; font-weight: 500; padding-top: 3px; }
+.layer.hard { border-left-color: var(--real); }
+.layer.hard .tag { color: var(--real); }
+.layer.mid { border-left-color: var(--test); }
+.layer.mid .tag { color: var(--test); }
+.layer.soft { border-left-color: var(--sim); }
+.layer.soft .tag { color: var(--sim); }
+@media (max-width: 480px) { .layer { grid-template-columns: 1fr; gap: 6px; } }
+footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--line); padding-top: 18px; max-width: 72ch; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="course">Human-Robot Collaboration · two UR10e arms · 15 students</div>
+  <h1>Starter setups for building interactions</h1>
+  <p class="lede">Six setups on one shared foundation. Each arm has its own switch, and one student laptop plugs in and drives at a time. Students work on sensing, mapping and behaviour in tools they already know.</p>
+  <p class="status-note">This is a draft for review. It comes from the two research reports. Nothing here has been built or run yet.</p>
+</header>
+
+<section aria-labelledby="h-system">
+  <h2 id="h-system">How the pieces connect</h2>
+  <div class="flow">
+    <div class="node">
+      <span class="who">Student laptop</span>
+      <h3>Senders</h3>
+      <ul>
+        <li>p5.js and three.js sketches</li>
+        <li>TouchDesigner patches</li>
+        <li>Unity scenes</li>
+        <li>Phone browser pages</li>
+        <li>ESP32 sensors</li>
+      </ul>
+    </div>
+    <div class="link"><span>localhost</span><span class="arrow">→</span><span>OSC or WebSocket</span></div>
+    <div class="node core">
+      <span class="who">Same laptop</span>
+      <h3>Bridge</h3>
+      <ul>
+        <li>Holds the one control connection each robot allows</li>
+        <li>Filters and clamps every target</li>
+        <li>Stops motion when messages stop</li>
+        <li>Sends robot state and touch events back to senders</li>
+      </ul>
+    </div>
+    <div class="link"><span>cable to the arm's switch</span><span class="arrow">→</span><span>RTDE</span></div>
+    <div class="node">
+      <span class="who">Robot or simulator</span>
+      <h3>Targets</h3>
+      <ul>
+        <li>UR10e arm A on switch A</li>
+        <li>UR10e arm B on switch B</li>
+        <li>Simulator for development while unplugged</li>
+      </ul>
+    </div>
+  </div>
+  <p class="prose muted">Unplugged, the bridge points at the simulator. Plugged into an arm's switch, it drives that arm. Only one laptop is plugged into each switch at a time, so the cable is the gate everyone can see.</p>
+</section>
+
+<section aria-labelledby="h-foundation">
+  <h2 id="h-foundation">Shared foundation</h2>
+  <p class="prose">These parts come first. Every setup below depends on them.</p>
+  <div class="parts">
+    <div class="part"><strong>A switch per arm</strong><p>One small switch at each control box, cabled to that arm only. No link between the two and no uplink to the university network.</p></div>
+    <div class="part"><strong>Driving laptop</strong><p>One student laptop per arm, wired in with a static IP on that arm's subnet. Everyone else works unplugged.</p></div>
+    <div class="part"><strong>Bridge package</strong><p>Students launch it on their own laptop. It wraps <code>ur_rtde</code> with a workspace box, speed caps, a step limit and a watchdog.</p></div>
+    <div class="part"><strong>Controller safety settings</strong><p>Speed and force limits, reduced mode and safety planes on each pendant, behind a password.</p></div>
+    <div class="part"><strong>Shared simulator</strong><p>A URSim host on the campus network, reached by browser and IP while unplugged. It avoids depending on Docker on every laptop.</p></div>
+    <div class="part"><strong>Setup card</strong><p>IP settings, adapter notes and the plug-in routine, printed and kept at each arm.</p></div>
+    <div class="part"><strong>Named poses file</strong><p>Taught positions for the room, stored as data. Sketches and agents read them and do not invent coordinates.</p></div>
+  </div>
+</section>
+
+<section aria-labelledby="h-layers">
+  <h2 id="h-layers">Three layers of protection</h2>
+  <p class="prose">Ordered from hardest to get around to easiest. The bottom layer keeps motion sensible. The top layer keeps people safe.</p>
+  <div class="layers">
+    <div class="layer hard">
+      <span class="tag">Hard</span>
+      <div><h3>Controller safety settings</h3><p>Set on the pendant behind a password. Speed, force, reduced mode and safety planes. No remote interface was found that changes them, so student code cannot get around them. That is well supported but not stated by UR.</p></div>
+    </div>
+    <div class="layer mid">
+      <span class="tag">Physical</span>
+      <div><h3>Who can talk to the arm</h3><p>The cable and the pendant mode. One laptop per switch, and the pendant stays in Local mode until a supervised run starts. Local mode refuses URScript on the script ports. Whether it also blocks <code>ur_rtde</code> control needs a test on the arms.</p></div>
+    </div>
+    <div class="layer soft">
+      <span class="tag">Soft</span>
+      <div><h3>The bridge</h3><p>Smoothing, the workspace box and stopping when messages stop. It runs on the student's laptop and can be edited, so it keeps motion sensible and does not count as a safety measure.</p></div>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="h-setups">
+  <h2 id="h-setups">The six setups</h2>
+  <div class="legend">
+    <span><span class="chip sim">Works in sim</span> can be developed without an arm</span>
+    <span><span class="chip real">Real arm only</span> needs booked robot time</span>
+    <span><span class="chip test">Needs test</span> depends on something unverified</span>
+  </div>
+  <div class="setups">
+
+    <article class="setup">
+      <div class="setup-head"><span class="num">01</span><h3>Target follower</h3></div>
+      <p>The bridge takes a normalized target and servos the arm toward it inside a fixed workspace box.</p>
+      <dl>
+        <div><dt>Students do</dt><dd>Send a position from any tool. Shape how input maps to motion.</dd></div>
+        <div><dt>Opens up</dt><dd>Follow, mirror and avoid behaviours. Hand tracking, phone tilt, joysticks and sensor-driven motion.</dd></div>
+        <div><dt>Ships with</dt><dd>Four example senders. A p5.js hand-tracking sketch, a phone tilt page, a TouchDesigner patch and an ESP32 sensor.</dd></div>
+        <div><dt>Watch for</dt><dd>Servo tuning. Noisy or slow targets cause vibration, so filtering belongs in the bridge.</dd></div>
+      </dl>
+      <div class="chips"><span class="chip sim">Works in sim</span><span class="chip test">Needs test: tuning on a UR10e</span></div>
+    </article>
+
+    <article class="setup">
+      <div class="setup-head"><span class="num">02</span><h3>Clip recorder and player</h3></div>
+      <p>Hand-guide the arm in freedrive, save the motion under a name, then trigger it by name from any tool.</p>
+      <dl>
+        <div><dt>Students do</dt><dd>Author motion with their hands. Sequence and trigger clips from code or sensors.</dd></div>
+        <div><dt>Opens up</dt><dd>Call and response, turn-taking, choreography, and repetition as a base for improvisation.</dd></div>
+        <div><dt>Ships with</dt><dd>A record button, a clip library per group, and play, stop and speed messages.</dd></div>
+        <div><dt>Watch for</dt><dd>Each clip needs a safe start pose and a checked path before it joins the library.</dd></div>
+      </dl>
+      <div class="chips"><span class="chip real">Real arm only: recording</span><span class="chip sim">Works in sim: playback</span></div>
+    </article>
+
+    <article class="setup">
+      <div class="setup-head"><span class="num">03</span><h3>Touch cue kit</h3></div>
+      <p>The bridge reads the wrist force sensor and broadcasts simple events such as push, tap and lean.</p>
+      <dl>
+        <div><dt>Students do</dt><dd>Listen for touch events and decide what the arm does in reply.</dd></div>
+        <div><dt>Opens up</dt><dd>Physical turn-taking with no camera and no calibration. Pairs directly with the clip player.</dd></div>
+        <div><dt>Ships with</dt><dd>Event thresholds set by the lab and a monitor page that shows live force.</dd></div>
+        <div><dt>Watch for</dt><dd>The sensor suits pushes and taps. It is too coarse for delicate pressure.</dd></div>
+      </dl>
+      <div class="chips"><span class="chip real">Real arm only</span></div>
+    </article>
+
+    <article class="setup">
+      <div class="setup-head"><span class="num">04</span><h3>Browser twin</h3></div>
+      <p>A three.js page loads the UR10e model and listens to the same messages as the bridge.</p>
+      <dl>
+        <div><dt>Students do</dt><dd>Prototype mappings on any laptop and watch the result before booking an arm.</dd></div>
+        <div><dt>Opens up</dt><dd>Fifteen people working at once on two arms. A visual record of intent for check-offs.</dd></div>
+        <div><dt>Ships with</dt><dd>The workspace box drawn in the scene and a live mode that mirrors the real arm.</dd></div>
+        <div><dt>Watch for</dt><dd>It shows geometry only. It will not catch protective stops, so URSim stays the last check.</dd></div>
+      </dl>
+      <div class="chips"><span class="chip sim">Works in sim</span><span class="chip sim">No install</span></div>
+    </article>
+
+    <article class="setup">
+      <div class="setup-head"><span class="num">05</span><h3>Timeline station</h3></div>
+      <p>A dedicated laptop at one arm runs Blender with the Animaquina add-on for keyframed motion and gamepad jogging.</p>
+      <dl>
+        <div><dt>Students do</dt><dd>Animate the arm on a timeline, or drive it by gamepad to find a movement.</dd></div>
+        <div><dt>Opens up</dt><dd>Authored, expressive motion for students who think in animation more than code.</dd></div>
+        <div><dt>Ships with</dt><dd>A scene file with the room, both arms and the workspace box.</dd></div>
+        <div><dt>Watch for</dt><dd>The add-on is a recent beta and states that it performs no safety function. An agent connected to Blender could move a live arm with no gate, so keep the arm in Local mode while developing.</dd></div>
+      </dl>
+      <div class="chips"><span class="chip test">Needs test: Animaquina on the lab arms</span></div>
+    </article>
+
+    <article class="setup">
+      <div class="setup-head"><span class="num">06</span><h3>Agent-ready project template</h3></div>
+      <p>A starter repo that gives a coding agent the bridge messages, worked examples and a simulator to test against.</p>
+      <dl>
+        <div><dt>Students do</dt><dd>Develop sketches with an agent, run them in the simulator, then bring evidence to a check-off.</dd></div>
+        <div><dt>Opens up</dt><dd>Faster iteration on senders, with limits enforced by the bridge and not by the prompt.</dd></div>
+        <div><dt>Ships with</dt><dd>Units and frames, the poses file, a run-in-sim command, a course skill and the simulator's address.</dd></div>
+        <div><dt>Watch for</dt><dd>An agent can reach whatever the laptop can. Develop unplugged, and plug in only for a supervised run where students explain aloud what the arm will do.</dd></div>
+      </dl>
+      <div class="chips"><span class="chip sim">Works in sim</span></div>
+    </article>
+
+  </div>
+</section>
+
+<section aria-labelledby="h-messages">
+  <h2 id="h-messages">Proposed messages</h2>
+  <p class="prose">A first sketch of what senders and the bridge exchange on the driving laptop. Names and ranges are placeholders for you to edit.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Direction</th><th>Message</th><th>Meaning</th><th>Setup</th></tr></thead>
+      <tbody>
+        <tr><td>To bridge</td><td><code>/arm/a/target x y z</code></td><td>Position from 0 to 1 on each axis of the workspace box</td><td>01</td></tr>
+        <tr><td>To bridge</td><td><code>/arm/a/clip/play name speed</code></td><td>Play a saved clip at a fraction of recorded speed</td><td>02</td></tr>
+        <tr><td>To bridge</td><td><code>/arm/a/clip/stop</code></td><td>Stop and hold position</td><td>02</td></tr>
+        <tr><td>To bridge</td><td><code>/arm/a/pose name</code></td><td>Move to a named pose from the poses file</td><td>01, 02</td></tr>
+        <tr><td>From bridge</td><td><code>/arm/a/state x y z busy</code></td><td>Current tool position and whether a clip is playing</td><td>04</td></tr>
+        <tr><td>From bridge</td><td><code>/arm/a/touch kind force</code></td><td>Push, tap or lean, with peak force in newtons</td><td>03</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section aria-labelledby="h-order">
+  <h2 id="h-order">Suggested build order</h2>
+  <ol class="steps">
+    <li><div><strong>Foundation</strong><p>Switches, IP plan, setup card, controller safety settings, bridge package and shared simulator. Nothing else works without it.</p></div></li>
+    <li><div><strong>Clip recorder and player</strong><p>Useful from week one and needs the least tuning.</p></div></li>
+    <li><div><strong>Browser twin</strong><p>Lets the whole class work while two groups use the arms.</p></div></li>
+    <li><div><strong>Target follower</strong><p>The most open-ended setup and the one that needs the most tuning time.</p></div></li>
+    <li><div><strong>Touch cue kit</strong><p>A small addition once the bridge already reads robot state.</p></div></li>
+    <li><div><strong>Agent-ready template</strong><p>Written last, once the messages have settled.</p></div></li>
+    <li><div><strong>Timeline station</strong><p>Optional. Decide after testing Animaquina on the arms.</p></div></li>
+  </ol>
+</section>
+
+<section class="two" aria-label="Checks and decisions">
+  <div>
+    <h2>Check on the arms first</h2>
+    <ul class="checks">
+      <li>PolyScope version on both pendants. Versions 5.17.0 to 5.25.0 need updating to 5.25.1 or newer.</li>
+      <li>Control box generation on both arms.</li>
+      <li>Whether Local mode on the pendant blocks <code>ur_rtde</code> control.</li>
+      <li>Network services enabled on each arm, limited to that arm's subnet.</li>
+      <li>Servo settings that give smooth motion on a UR10e at course speeds.</li>
+      <li>Tool connector type on each arm before buying cables.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Decisions for you</h2>
+    <ul class="checks">
+      <li>OSC, WebSocket or both for student senders.</li>
+      <li>A locked bridge build, or one students can edit.</li>
+      <li>Who sets the controller safety limits and holds the password.</li>
+      <li>Shared URSim host only, or local installs where they work.</li>
+      <li>Which agent tools students use and who pays for them.</li>
+      <li>Whether the timeline station is in scope this term.</li>
+    </ul>
+  </div>
+</section>
+
+<footer>Source material is in the two reports, "UR10e control and simulation tools" and "UR10e coding agent workflows". Setups, messages and build order are proposals drawn from that research.</footer>
+
+</main>
+</body>
+</html>

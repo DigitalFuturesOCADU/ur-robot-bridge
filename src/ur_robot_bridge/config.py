@@ -1,0 +1,310 @@
+"""Load and validate the per-arm config file.
+
+Units are SI and robot-native: metres, radians, seconds. Poses and offsets are
+[x, y, z, rx, ry, rz] in the robot base frame, rotation as an axis-angle vector.
+"""
+
+from __future__ import annotations
+
+import math
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+Vec3 = tuple[float, float, float]
+Pose6 = tuple[float, float, float, float, float, float]
+
+# Course defaults. A config may tighten these freely. Looser values load, but
+# each one produces a warning that the status window shows.
+COURSE_DEFAULTS = {
+    "max_speed": 0.25,
+    "max_accel": 0.5,
+    "approach_speed": 0.05,
+    "max_step": 0.05,
+    "watchdog_ms": 250,
+}
+
+# Below this clearance between the box floor and the table top, warn.
+TABLE_CLEARANCE_WARN = 0.05
+
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+class ConfigError(ValueError):
+    """The config file is missing a value or has one that cannot be used."""
+
+
+@dataclass(frozen=True)
+class RobotConfig:
+    name: str
+    host: str
+    sim_host: str
+    target: str
+
+    @property
+    def address(self) -> str:
+        """The host the bridge will connect to, from `target`."""
+        return self.host if self.target == "robot" else self.sim_host
+
+
+@dataclass(frozen=True)
+class ToolConfig:
+    tcp_offset: Pose6
+    orientation: Vec3
+
+
+@dataclass(frozen=True)
+class LimitsConfig:
+    table_z: float
+    box_min: Vec3
+    box_max: Vec3
+    max_speed: float = COURSE_DEFAULTS["max_speed"]
+    max_accel: float = COURSE_DEFAULTS["max_accel"]
+    approach_speed: float = COURSE_DEFAULTS["approach_speed"]
+    max_step: float = COURSE_DEFAULTS["max_step"]
+    watchdog_ms: int = COURSE_DEFAULTS["watchdog_ms"]
+
+    @property
+    def watchdog_s(self) -> float:
+        return self.watchdog_ms / 1000.0
+
+
+@dataclass(frozen=True)
+class FilterConfig:
+    min_cutoff: float = 1.0
+    beta: float = 0.5
+    d_cutoff: float = 1.0
+
+
+@dataclass(frozen=True)
+class ServoConfig:
+    rate_hz: float = 250.0
+    lookahead: float = 0.1
+    gain: float = 300.0
+
+    @property
+    def dt(self) -> float:
+        return 1.0 / self.rate_hz
+
+
+@dataclass(frozen=True)
+class PortsConfig:
+    osc_in: int = 9000
+    osc_out: int = 9001
+    http: int = 8765
+
+
+@dataclass(frozen=True)
+class NetworkConfig:
+    bind: str = "127.0.0.1"
+
+
+@dataclass(frozen=True)
+class Config:
+    robot: RobotConfig
+    tool: ToolConfig
+    limits: LimitsConfig
+    filter: FilterConfig = field(default_factory=FilterConfig)
+    servo: ServoConfig = field(default_factory=ServoConfig)
+    ports: PortsConfig = field(default_factory=PortsConfig)
+    network: NetworkConfig = field(default_factory=NetworkConfig)
+    warnings: tuple[str, ...] = ()
+
+
+def load_config(path: str | Path) -> Config:
+    """Read a TOML config file and return a validated Config."""
+    path = Path(path)
+    try:
+        with path.open("rb") as f:
+            data = tomllib.load(f)
+    except FileNotFoundError:
+        raise ConfigError(f"Config file not found: {path}") from None
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"Config file {path} is not valid TOML: {e}") from None
+    return parse_config(data)
+
+
+def parse_config(data: dict[str, Any]) -> Config:
+    """Validate a config already parsed from TOML."""
+    known = {"robot", "tool", "limits", "filter", "servo", "ports", "network"}
+    _no_unknown("", data, known)
+    for required in ("robot", "tool", "limits"):
+        if required not in data:
+            raise ConfigError(f"Missing [{required}] section")
+
+    robot = _robot(_table(data, "robot"))
+    tool = _tool(_table(data, "tool"))
+    limits = _limits(_table(data, "limits"))
+    filt = _filter(_table(data, "filter"))
+    servo = _servo(_table(data, "servo"))
+    ports = _ports(_table(data, "ports"))
+    network = _network(_table(data, "network"))
+
+    warnings = _looser_than_defaults(limits)
+    clearance = limits.box_min[2] - limits.table_z
+    if clearance < TABLE_CLEARANCE_WARN:
+        warnings.append(
+            f"The box floor is {clearance * 1000:.0f} mm above the table top. "
+            "Check that the gripper clears the table."
+        )
+    return Config(robot, tool, limits, filt, servo, ports, network, tuple(warnings))
+
+
+# Sections
+
+
+def _robot(t: dict[str, Any]) -> RobotConfig:
+    _no_unknown("robot", t, {"name", "host", "sim_host", "target"})
+    name = _str(t, "robot", "name", default="arm")
+    host = _str(t, "robot", "host", default="")
+    sim_host = _str(t, "robot", "sim_host", default="127.0.0.1")
+    target = _str(t, "robot", "target", default="sim")
+    if target not in ("sim", "robot"):
+        raise ConfigError('robot.target must be "sim" or "robot"')
+    if target == "robot" and not host:
+        raise ConfigError('robot.target is "robot" but robot.host is empty')
+    if target == "sim" and not sim_host:
+        raise ConfigError('robot.target is "sim" but robot.sim_host is empty')
+    return RobotConfig(name, host, sim_host, target)
+
+
+def _tool(t: dict[str, Any]) -> ToolConfig:
+    _no_unknown("tool", t, {"tcp_offset", "orientation"})
+    offset = _vec(t, "tool", "tcp_offset", 6)
+    if math.dist(offset[:3], (0.0, 0.0, 0.0)) > 0.5:
+        raise ConfigError("tool.tcp_offset is more than 0.5 m from the flange. Check the units are metres.")
+    orientation = _vec(t, "tool", "orientation", 3)
+    if math.dist(orientation, (0.0, 0.0, 0.0)) > 2 * math.pi + 1e-6:
+        raise ConfigError("tool.orientation is longer than 2 pi. Check the units are radians.")
+    return ToolConfig(offset, orientation)  # type: ignore[arg-type]
+
+
+def _limits(t: dict[str, Any]) -> LimitsConfig:
+    fields = {"table_z", "box_min", "box_max", *COURSE_DEFAULTS}
+    _no_unknown("limits", t, fields)
+    for required in ("table_z", "box_min", "box_max"):
+        if required not in t:
+            raise ConfigError(f"Missing limits.{required}. It is set per arm.")
+    table_z = _num(t, "limits", "table_z")
+    box_min = _vec(t, "limits", "box_min", 3)
+    box_max = _vec(t, "limits", "box_max", 3)
+    for axis, lo, hi in zip("xyz", box_min, box_max):
+        if not lo < hi:
+            raise ConfigError(f"limits.box_min.{axis} must be less than limits.box_max.{axis}")
+    if box_min[2] <= table_z:
+        raise ConfigError("limits.box_min z must be above limits.table_z")
+
+    values = {k: _num(t, "limits", k, default=v) for k, v in COURSE_DEFAULTS.items()}
+    for k, v in values.items():
+        if v <= 0:
+            raise ConfigError(f"limits.{k} must be greater than 0")
+    if values["approach_speed"] > values["max_speed"]:
+        raise ConfigError("limits.approach_speed must not exceed limits.max_speed")
+    values["watchdog_ms"] = int(values["watchdog_ms"])
+    return LimitsConfig(table_z, box_min, box_max, **values)  # type: ignore[arg-type]
+
+
+def _filter(t: dict[str, Any]) -> FilterConfig:
+    _no_unknown("filter", t, {"min_cutoff", "beta", "d_cutoff"})
+    d = FilterConfig()
+    min_cutoff = _num(t, "filter", "min_cutoff", default=d.min_cutoff)
+    beta = _num(t, "filter", "beta", default=d.beta)
+    d_cutoff = _num(t, "filter", "d_cutoff", default=d.d_cutoff)
+    if min_cutoff <= 0 or d_cutoff <= 0 or beta < 0:
+        raise ConfigError("filter cutoffs must be greater than 0 and beta at least 0")
+    return FilterConfig(min_cutoff, beta, d_cutoff)
+
+
+def _servo(t: dict[str, Any]) -> ServoConfig:
+    _no_unknown("servo", t, {"rate_hz", "lookahead", "gain"})
+    d = ServoConfig()
+    rate = _num(t, "servo", "rate_hz", default=d.rate_hz)
+    lookahead = _num(t, "servo", "lookahead", default=d.lookahead)
+    gain = _num(t, "servo", "gain", default=d.gain)
+    if not 1 <= rate <= 500:
+        raise ConfigError("servo.rate_hz must be between 1 and 500")
+    # Ranges accepted by servoL on PolyScope 5.26.
+    if not 0.01 <= lookahead <= 0.2:
+        raise ConfigError("servo.lookahead must be between 0.01 and 0.2 s")
+    if not 100 <= gain <= 2000:
+        raise ConfigError("servo.gain must be between 100 and 2000")
+    return ServoConfig(rate, lookahead, gain)
+
+
+def _ports(t: dict[str, Any]) -> PortsConfig:
+    _no_unknown("ports", t, {"osc_in", "osc_out", "http"})
+    d = PortsConfig()
+    ports = {k: int(_num(t, "ports", k, default=getattr(d, k))) for k in ("osc_in", "osc_out", "http")}
+    for k, v in ports.items():
+        if not 1024 <= v <= 65535:
+            raise ConfigError(f"ports.{k} must be between 1024 and 65535")
+    if len(set(ports.values())) != len(ports):
+        raise ConfigError("ports must all be different")
+    return PortsConfig(**ports)
+
+
+def _network(t: dict[str, Any]) -> NetworkConfig:
+    _no_unknown("network", t, {"bind"})
+    bind = _str(t, "network", "bind", default="127.0.0.1")
+    if bind not in LOOPBACK:
+        raise ConfigError("network.bind must be localhost. Other addresses are not supported yet.")
+    return NetworkConfig(bind)
+
+
+def _looser_than_defaults(limits: LimitsConfig) -> list[str]:
+    out = []
+    for k, default in COURSE_DEFAULTS.items():
+        value = getattr(limits, k)
+        if value > default:
+            out.append(f"limits.{k} is {value}, looser than the course default of {default}.")
+    return out
+
+
+# Field helpers
+
+
+def _table(data: dict[str, Any], name: str) -> dict[str, Any]:
+    t = data.get(name, {})
+    if not isinstance(t, dict):
+        raise ConfigError(f"[{name}] must be a table")
+    return t
+
+
+def _no_unknown(section: str, t: dict[str, Any], known: set[str]) -> None:
+    unknown = sorted(set(t) - known)
+    if unknown:
+        where = f"[{section}]" if section else "the top level"
+        raise ConfigError(f"Unknown setting in {where}: {', '.join(unknown)}")
+
+
+def _num(t: dict[str, Any], section: str, key: str, default: float | None = None) -> float:
+    if key not in t:
+        if default is None:
+            raise ConfigError(f"Missing {section}.{key}")
+        return default
+    v = t[key]
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise ConfigError(f"{section}.{key} must be a number")
+    return float(v)
+
+
+def _str(t: dict[str, Any], section: str, key: str, default: str) -> str:
+    v = t.get(key, default)
+    if not isinstance(v, str):
+        raise ConfigError(f"{section}.{key} must be text")
+    return v
+
+
+def _vec(t: dict[str, Any], section: str, key: str, n: int) -> tuple[float, ...]:
+    if key not in t:
+        raise ConfigError(f"Missing {section}.{key}")
+    v = t[key]
+    if not isinstance(v, list) or len(v) != n:
+        raise ConfigError(f"{section}.{key} must be a list of {n} numbers")
+    out = []
+    for x in v:
+        if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x):
+            raise ConfigError(f"{section}.{key} must be a list of {n} numbers")
+        out.append(float(x))
+    return tuple(out)

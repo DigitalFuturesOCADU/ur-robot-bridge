@@ -1,0 +1,46 @@
+# Bridge settings for one arm. Copy this file per arm and keep it with the
+# arm's setup card. Units are metres, radians and seconds, in the robot base
+# frame as ur_rtde reports it.
+
+[robot]
+name = "arm-a"
+host = ""                 # real arm, set by the instructor
+sim_host = "127.0.0.1"    # URSim
+target = "sim"            # "sim" or "robot"
+
+[tool]
+# Must match the active TCP on the pendant. The bridge refuses to drive if
+# they differ. 0.194 m is the centre of the open Robotiq 2F-140 fingertip pads,
+# measured from CAD. Use the value Robotiq's URCap sets on the robot.
+tcp_offset = [0.0, 0.0, 0.194, 0.0, 0.0, 0.0]
+# Fixed TCP orientation while following, axis-angle. This is the tool pointing
+# straight down. Check it against the pendant.
+orientation = [3.1416, 0.0, 0.0]
+
+[limits]
+table_z = 0.052           # top of the work surface, see 3dfiles/drawings/WORKSURFACE.md
+box_min = [-0.4, -0.9, 0.15]
+box_max = [0.4, -0.4, 0.8]
+max_speed = 0.25          # m/s
+max_accel = 0.5           # m/s^2
+approach_speed = 0.05     # m/s, slow move to a far first target
+max_step = 0.05           # m, larger jumps while following are rejected
+watchdog_ms = 250
+
+[filter]
+min_cutoff = 1.0
+beta = 0.5
+d_cutoff = 1.0
+
+[servo]
+rate_hz = 250
+lookahead = 0.1
+gain = 300
+
+[ports]
+osc_in = 9000
+osc_out = 9001
+http = 8765
+
+[network]
+bind = "127.0.0.1"

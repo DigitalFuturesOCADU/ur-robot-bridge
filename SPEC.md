@@ -1,0 +1,186 @@
+# ur-robot-bridge spec
+
+Draft 0.1, November 2026. Everything here is a proposal to edit. Items marked **(to test)** depend on behaviour nobody has confirmed on a UR10e yet.
+
+## 1. Context
+
+Two UR10e arms, 15 students, one semester. Students work in p5.js, three.js, TouchDesigner, Unity, Blender, and on ESP32 boards. The course focuses on inventing new kinds of human-robot interaction, so students should spend their time on sensing, mapping, and behaviour, not on robot plumbing.
+
+Lab setup the bridge is designed around:
+
+- Each arm has its own small network switch with no uplink and no link to the other arm.
+- One student laptop plugs into an arm's switch at a time and drives that arm. Everyone else works unplugged against a simulator.
+- Protection comes in three layers, hardest first. The robot's safety configuration on the pendant. Then the cable and pendant mode (Local mode until a supervised run). Then the bridge's own limits, which keep motion sensible but are not a safety measure.
+
+## 2. Architecture
+
+```
+student sketch ──OSC / WebSocket──▶  bridge (one process)  ──RTDE──▶  UR arm or URSim
+                ◀── state, touch ──   ├─ message servers
+                                      ├─ limiter + filter + watchdog
+                                      ├─ modes: follow, clip, idle
+                                      ├─ UR driver (ur_rtde)
+                                      └─ status window (pywebview)
+```
+
+Modules, roughly:
+
+| Module | Job |
+|---|---|
+| `app.py` | Startup, single-instance check, window, shutdown order |
+| `config.py` | Load and validate the config file |
+| `messages.py` | OSC and WebSocket servers, parse and validate messages |
+| `limits.py` | Workspace box, speed and acceleration caps, step limit, normalized-to-metres conversion |
+| `filters.py` | Target smoothing (One Euro filter or similar) |
+| `watchdog.py` | Stop motion when targets stop arriving |
+| `modes/follow.py` | Target following |
+| `modes/clips.py` | Record, store, and play clips |
+| `touch.py` | Turn force readings into push, tap, and lean events |
+| `driver/ur.py` | The only module that imports `ur_rtde` |
+| `driver/fake.py` | In-memory robot for tests and offline UI work |
+| `web/` | Status window HTML, CSS, JS |
+
+The driver is kept separate because it is good structure and makes the fake driver possible. It is not a plugin system for other robots.
+
+## 3. Driver and motion
+
+- `ur_rtde` `RTDEControlInterface` for motion, `RTDEReceiveInterface` for state. A robot accepts only one control client at a time, which the bridge owns.
+- **Follow mode** streams filtered targets with `servoL` (or `servoJ` after IK) at a fixed loop rate. Starting values from the `ur_rtde` examples are a 500 Hz loop, `dt` 0.002, lookahead 0.1 s, gain 300. Community reports put workable ranges at lookahead 0.03 to 0.2 s and gain 100 to 2000. PolyScope 5.26 lowered the minimum lookahead to 0.01 s. **(to test)** on a UR10e at course speeds, and whether a slower Python loop (125 to 250 Hz) is smooth enough.
+- **Open decision.** The alternative to streaming `servoL` from the laptop is a small URScript program on the robot that servos toward a target the laptop writes into RTDE input registers. That makes laptop timing jitter matter less. Prototype both against URSim and pick one before Milestone 3.
+- **Clip recording** uses `teachMode()` (freedrive) and samples `getActualQ()` and `getActualTCPPose()` at a fixed rate into a clip file.
+- **Clip playback** first moves slowly with `moveJ` to the clip's start pose, then replays the samples. Playback speed is a fraction of recorded speed, capped by the limiter.
+- **Stopping** uses `servoStop()` or `speedStop()` with a deceleration, then `stopScript()` on shutdown.
+- **Protective stops** are reported in the window and sent to senders. The bridge never unlocks a protective stop by itself.
+
+## 4. Limits, filter, watchdog
+
+All values live in the config file. Defaults should be conservative. Proposed starting points, to tune on the real arm:
+
+| Setting | Default | Notes |
+|---|---|---|
+| Workspace box | set per arm | Base frame, metres, min and max for x, y, z of the TCP |
+| Table height | 0.052 m | Top of the work surface in the base frame. The box floor must sit above it |
+| TCP offset | set per arm | Must match the active TCP on the pendant |
+| Max TCP speed | 0.25 m/s | Below the 250 mm/s often used as a collaborative reference |
+| Max TCP acceleration | 0.5 m/s² | |
+| Approach speed | 0.05 m/s | Slow move to the first target, or to a far one after a stop |
+| Max step per message | 0.05 m | Larger jumps while following are rejected, not clamped |
+| Orientation | fixed per arm | First version holds tool orientation constant |
+| Watchdog timeout | 250 ms | No accepted target for this long means stop |
+| Filter | One Euro, tuned in UI | |
+
+Targets outside the box are clamped to it, and the window shows that clamping happened.
+
+The box limits the TCP, not the flange. On connect the bridge reads the robot's active TCP offset and refuses to drive if it differs from the config, because a box checked against the wrong point is wrong by the tool length.
+
+How follow mode treats each target:
+
+- **First target, or the first after a stop.** If it is within the step limit of the current TCP position, following starts. If it is further, the arm moves to it at the approach speed, and switches to normal speed once it is within the step limit.
+- **While following.** The step is measured against the last accepted target. A larger jump is rejected and counted in the window. Rejected targets do not feed the watchdog, so a sender that jumps and stays away stops the arm, and its next target starts a slow approach.
+- **Watchdog stop.** Motion stops. The next target starts following again, using the rule for a first target.
+- **Explicit stop.** `/stop`, the window's Stop button, a protective stop, or a lost connection stop motion and latch. Targets are ignored until `/resume` or the window's Resume button. A protective stop must also be cleared on the pendant first.
+
+Every setpoint sent to the driver passes a final gate in `limits.py`. It checks the box, the orientation, and the speed and acceleration between setpoints. A failure there is a bug, so the gate stops the arm and latches.
+
+Clips are checked against the box when saved and again before they play. A clip with any sample outside the box is refused. If the requested playback speed would exceed the speed cap, playback is slowed to fit.
+
+## 5. Messages
+
+Draft. Names and ranges are placeholders. OSC and WebSocket carry the same messages. WebSocket uses JSON with an `address` field and an `args` array.
+
+| Direction | Address | Args | Meaning |
+|---|---|---|---|
+| In | `/target` | x y z (0 to 1) | Position inside the workspace box |
+| In | `/pose` | name | Move to a named pose |
+| In | `/clip/play` | name, speed (0 to 1) | Play a saved clip |
+| In | `/clip/stop` | | Stop and hold |
+| In | `/stop` | | Stop all motion and latch |
+| In | `/resume` | | Clear a latched stop |
+| Out | `/state` | x y z (0 to 1), mode, busy | Current tool position and status |
+| Out | `/touch` | kind, force (N) | push, tap, or lean |
+| Out | `/status` | text | Connection, protective stop, errors |
+
+Each bridge drives one arm, so addresses carry no arm name.
+
+Default ports, to confirm: OSC in 9000, OSC out 9001, HTTP and WebSocket 8765. All servers bind to localhost. Senders on other devices, such as an ESP32 or a phone, need a later opt-in `bind` setting that the window shows clearly.
+
+## 6. Status window and lifecycle
+
+Lessons from PrimusV3, where a Python server and separate browser windows had separate lifetimes and needed heartbeats, browser profiles, idle-quit rules, and orphan recovery to stay in step.
+
+- The window is a pywebview window inside the bridge process. Closing it stops motion, disconnects from the robot, and exits. No heartbeats.
+- One bridge per laptop. If the port is already held, show a clear message saying another bridge is running and how to stop it. Never exit silently.
+- `--status` and `--stop` command-line options as a safety net.
+- Student sketches in their own browser connect over WebSocket but never control the bridge's lifetime.
+- The window shows: target (sim or robot) and address, connection state, robot mode and safety status, safety checksum if readable, live position, incoming message rate, clamping, and a large Stop button.
+
+## 7. Config file
+
+TOML, one file per arm, readable and diffable. It doubles as the record of each arm's bridge settings. Whether students may edit it is a course policy decision. Example shape:
+
+```toml
+[robot]
+name = "arm-a"
+host = "192.168.1.10"     # real arm, set by the instructor
+sim_host = "127.0.0.1"    # URSim
+target = "sim"            # "sim" or "robot"
+
+[tool]
+tcp_offset = [0.0, 0.0, 0.194, 0.0, 0.0, 0.0]   # must match the pendant's active TCP
+orientation = [3.1416, 0.0, 0.0]               # fixed TCP orientation, axis-angle, tool pointing down
+
+[limits]
+table_z = 0.052           # work surface top in the base frame
+box_min = [-0.4, -0.9, 0.15]
+box_max = [0.4, -0.4, 0.8]
+max_speed = 0.25
+max_accel = 0.5
+approach_speed = 0.05
+max_step = 0.05
+watchdog_ms = 250
+
+[filter]
+min_cutoff = 1.0
+beta = 0.5
+d_cutoff = 1.0
+
+[servo]
+rate_hz = 250
+lookahead = 0.1
+gain = 300
+
+[ports]
+osc_in = 9000
+osc_out = 9001
+http = 8765
+```
+
+## 8. Builds
+
+- PyInstaller, one build per platform. macOS arm64 `.app` in a DMG. Windows x64 installer or zip.
+- macOS signing follows the PrimusV3 V5 `PACKAGING.md` flow. Developer ID with hardened runtime and network entitlements, notarize, staple, DMG, then a `.sha256` written after stapling.
+- Windows signing with the maintainer's certificate on the Windows machine.
+- Credentials stay in the keychain or environment variables on the build machines. Never in the repo.
+- A launch smoke test on every built app before publishing. It starts the app in `--no-window` mode against the fake driver, checks the HTTP status endpoint, and shuts it down.
+- Also installable with `pip install ur-robot-bridge` for people who want to run it from Python.
+
+## 9. Milestones
+
+1. **Skeleton.** Package layout, config loading, fake driver, limiter, watchdog, unit tests.
+2. **Messages.** OSC and WebSocket in and out, against the fake driver. Example p5.js sender.
+3. **URSim.** UR driver against URSim. Follow mode end to end. Decide servoL streaming versus robot-side script.
+4. **Window.** pywebview status window, lifecycle rules, single instance.
+5. **Clips.** Record against URSim joint data, playback with start-pose move.
+6. **Builds.** Signed macOS and Windows builds with smoke test.
+7. **Hardware.** Supervised tests on a UR10e. Servo tuning, Local mode behaviour, touch thresholds.
+8. **Examples.** Senders for TouchDesigner, Unity, phone tilt, ESP32. Agent-ready template for students.
+
+## 10. Open questions
+
+- Does Local mode on the pendant block `ur_rtde` control? **(to test)**
+- Does `ur_rtde` need the pendant in Remote Control mode? **(to test)**
+- Does URSim run reliably on Apple Silicon through Docker with `--platform=linux/amd64`? Reports conflict.
+- servoL streaming or robot-side script with registers.
+- One fixed tool orientation, or allow orientation targets later.
+- Licence (MIT would match `ur_rtde`).
+- Whether every corner of the example box is reachable with the gripper pointing down. The far top corner is close to the UR10e's 1.3 m reach. Check in URSim and tighten the box if needed.

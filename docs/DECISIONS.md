@@ -1,0 +1,23 @@
+# Decisions
+
+Decisions made during planning in November 2026, with the reasoning, so later work does not reopen them by accident.
+
+| Decision | Why |
+|---|---|
+| UR e-Series only, no multi-robot driver layer | A generic layer designed from one robot fits the next one badly, and hides UR features the course needs (force sensor, freedrive, protective stop handling). Forking for another brand is easy. |
+| Name `ur-robot-bridge`, with a non-affiliation note in the README | Clear about which robot it is for. The note avoids implying it is an official Universal Robots product. |
+| Python core with `ur_rtde` | `ur_rtde` is the best maintained route to UR arms. MIT licence, wheels for macOS arm64 and Windows x64, control loops in C++ underneath. No maintained UR library exists for Node, Rust, or the browser. |
+| HTML status window inside a pywebview window | Keeps the HTML and JS approach from PrimusV3, but the window belongs to the bridge process. Closing it ends the program, which removes the heartbeat and orphan problems PrimusV3 had to solve. |
+| macOS arm64 and Windows x64 only | Intel Macs excluded. The `ur_rtde` Intel Mac wheel was uncertain and the lab does not need it. |
+| One laptop per arm on a separate switch | Matches the earlier lab setup. The cable is a visible gate. Each arm accepts only one control client anyway. |
+| The bridge is not a safety system | It runs on an editable laptop. Real limits come from the robot's safety configuration on the pendant, which remote programs cannot change, plus supervision. |
+| Robot code is developed against URSim or a fake driver | Agents and students should not reach a real arm while developing. Hardware runs are supervised. |
+| Signing follows the PrimusV3 V5 packaging flow | It already works with the maintainer's credentials. |
+| PolyScope 5 first, update arms to 5.26 LTS | 5.26 is supported to the end of 2027, fixes CVE-2026-8153 and the remote-command safety issue, and runs on CB5.0 to CB5.6 boxes. PolyScope X needs a CB5.6 box and removes the Dashboard Server. |
+| A far target starts a slow approach, a far jump while following is rejected | Rejecting every far target would leave the arm stuck at startup and after a stop. Measuring the step against the last accepted target keeps live jumps out, and the watchdog turns a sender that stays away into a stop and a fresh approach. |
+| After a watchdog stop the next target resumes following | Senders that pause or only send on change should not need a manual restart. Explicit stops, protective stops, and lost connections latch until Resume. |
+| The workspace box limits the TCP, and the bridge checks the robot's TCP on connect | The table top sits at z = 0.052 m and the gripper adds about 0.19 m. A box checked against the flange would let the fingers reach below the table. |
+| Clips that leave the box are refused, clips that are too fast are slowed | A joint-space recording cannot be clamped to a box in any meaningful way. Slowing keeps the shape of the motion. |
+| Message addresses have no arm name | One bridge drives one arm, so the same sender works on either arm. |
+| Servers bind to localhost by default | Senders on other devices are an opt-in for later milestones. |
+| A final gate in `limits.py` checks every setpoint | Follow mode and clip playback compute setpoints differently. One check at the driver boundary catches a bug in either. |

@@ -1,0 +1,156 @@
+"""The bridge core, driven through messages with a simulated clock."""
+
+from ur_robot_bridge.bridge import Bridge
+from ur_robot_bridge.driver.fake import FakeDriver
+from ur_robot_bridge.messages import Message
+from ur_robot_bridge.vec import dist
+
+from .conftest import make_config
+
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def make_bridge(**sections):
+    config = make_config(**sections)
+    driver = FakeDriver(pose=(0.0, -0.65, 0.475, 3.1416, 0.0, 0.0))
+    clock = Clock()
+    bridge = Bridge(config, driver, clock=clock)
+    bridge.start(run_loop=False)
+    return bridge, driver, clock
+
+
+def run(bridge, clock, seconds, target=None, every=1 / 60):
+    dt = bridge.config.servo.dt
+    next_send = clock.t
+    end = clock.t + seconds
+    while clock.t < end:
+        if target is not None and clock.t >= next_send:
+            assert bridge.handle(Message("/target", target)) is None
+            next_send += every
+        bridge.tick()
+        clock.t += dt
+
+
+def test_target_message_moves_the_arm_inside_the_box():
+    bridge, driver, clock = make_bridge()
+    run(bridge, clock, 2.0, target=(0.55, 0.5, 0.5))
+    # 0.55 of the way across an x range of -0.4 to 0.4 is 0.04 m.
+    assert dist(driver.tcp_pose()[:3], (0.04, -0.65, 0.475)) < 1e-4
+    box = bridge.gate.workspace
+    assert all(box.contains(p[:3], tol=1e-9) for p in driver.setpoints)
+
+
+def test_out_of_range_target_is_clamped():
+    bridge, driver, clock = make_bridge()
+    run(bridge, clock, 0.5, target=(0.5, 0.5, 0.5))
+    run(bridge, clock, 6.0, target=(0.5, 0.5, -3.0))
+    assert bridge.snapshot()["targets"]["clamped"] > 0
+    assert min(p[2] for p in driver.setpoints) >= 0.15 - 1e-9
+
+
+def test_bad_message_gets_an_error_reply_and_no_motion():
+    bridge, driver, clock = make_bridge()
+    reply = bridge.handle(Message("/target", ("left", 0, 0)))
+    assert reply.address == "/status"
+    assert reply.args[0].startswith("Error:")
+    run(bridge, clock, 0.5)
+    assert driver.setpoints == []
+    assert bridge.snapshot()["messages"]["errors"] == 1
+
+
+def test_stop_and_resume_messages():
+    bridge, driver, clock = make_bridge()
+    run(bridge, clock, 0.5, target=(0.5, 0.5, 0.5))
+    reply = bridge.handle(Message("/stop"))
+    assert "resume" in reply.args[0]
+    assert bridge.mode == "stopped"
+    n = len(driver.setpoints)
+    run(bridge, clock, 0.5, target=(0.5, 0.5, 0.5))
+    assert len(driver.setpoints) == n
+    assert bridge.handle(Message("/resume")).args == ("Resumed",)
+    run(bridge, clock, 0.5, target=(0.5, 0.5, 0.5))
+    assert len(driver.setpoints) > n
+    assert bridge.mode == "follow"
+
+
+def test_resume_refused_during_protective_stop():
+    bridge, driver, clock = make_bridge()
+    run(bridge, clock, 0.2, target=(0.5, 0.5, 0.5))
+    driver.trigger_protective_stop()
+    run(bridge, clock, 0.1, target=(0.5, 0.5, 0.5))
+    reply = bridge.handle(Message("/resume"))
+    assert reply.args[0].startswith("Cannot resume")
+
+
+def test_poses_and_clips_are_not_available_yet():
+    bridge, driver, clock = make_bridge()
+    reply = bridge.handle(Message("/pose", ("home",)))
+    assert "not available" in reply.args[0]
+    reply = bridge.handle(Message("/clip/play", ("wave", 0.5)))
+    assert "not available" in reply.args[0]
+    assert driver.setpoints == []
+
+
+def test_state_message_reports_normalized_position_and_mode():
+    bridge, driver, clock = make_bridge()
+    assert bridge.state_message().args == (0.5, 0.5, 0.5, "idle", 0)
+    bridge.handle(Message("/target", (1.0, 1.0, 1.0)))
+    msg = bridge.state_message()
+    assert msg.args[3:] == ("approach", 1)
+
+
+def test_status_updates_report_changes_once():
+    bridge, driver, clock = make_bridge()
+    assert [m.args[0] for m in bridge.status_updates()] == ["Idle, waiting for targets"]
+    assert bridge.status_updates() == []
+    run(bridge, clock, 0.2, target=(0.5, 0.5, 0.5))
+    assert [m.args[0] for m in bridge.status_updates()] == ["Following"]
+    run(bridge, clock, 0.4)  # watchdog
+    texts = [m.args[0] for m in bridge.status_updates()]
+    assert texts[0].startswith("Paused: No targets")
+    assert "Idle, waiting for targets" in texts
+
+
+def test_rejection_status_is_throttled():
+    bridge, driver, clock = make_bridge()
+    run(bridge, clock, 0.2, target=(0.5, 0.5, 0.5))
+    bridge.status_updates()
+    bridge.handle(Message("/target", (1.0, 1.0, 1.0)))
+    assert bridge.status_updates()[0].args[0].startswith("Rejected:")
+    bridge.handle(Message("/target", (1.0, 1.0, 1.0)))
+    assert bridge.status_updates() == []
+
+
+def test_shutdown_stops_before_disconnecting():
+    bridge, driver, clock = make_bridge()
+    run(bridge, clock, 0.2, target=(0.5, 0.5, 0.5))
+    bridge.shutdown()
+    assert driver.calls.index("servo_stop") < driver.calls.index("disconnect")
+    assert driver.calls[-1] == "disconnect"
+
+
+def test_servo_loop_error_stops_and_latches():
+    bridge, driver, clock = make_bridge()
+    run(bridge, clock, 0.2, target=(0.5, 0.5, 0.5))
+    bridge.fault(RuntimeError("boom"))
+    assert bridge.gate.latched
+    assert "boom" in bridge.gate.latch_reason
+    assert driver.calls[-1] == "servo_stop"
+
+
+def test_real_servo_loop_runs_and_stops():
+    config = make_config()
+    driver = FakeDriver(pose=(0.0, -0.65, 0.475, 3.1416, 0.0, 0.0))
+    bridge = Bridge(config, driver)
+    bridge.start()
+    try:
+        assert bridge.snapshot()["servo"]["running"]
+    finally:
+        bridge.shutdown()
+    assert not bridge.snapshot()["servo"]["running"]

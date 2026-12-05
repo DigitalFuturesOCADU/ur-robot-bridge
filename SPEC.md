@@ -29,7 +29,9 @@ Modules, roughly:
 |---|---|
 | `app.py` | Startup, single-instance check, window, shutdown order |
 | `config.py` | Load and validate the config file |
-| `messages.py` | OSC and WebSocket servers, parse and validate messages |
+| `messages.py` | Parse, validate, and encode messages |
+| `servers.py` | OSC server and client, HTTP and WebSocket server, state publishing |
+| `bridge.py` | Ties driver, motion gate, and modes together. Servo loop thread |
 | `limits.py` | Workspace box, speed and acceleration caps, step limit, normalized-to-metres conversion |
 | `filters.py` | Target smoothing (One Euro filter or similar) |
 | `watchdog.py` | Stop motion when targets stop arriving |
@@ -104,6 +106,13 @@ Each bridge drives one arm, so addresses carry no arm name.
 
 Default ports, to confirm: OSC in 9000, OSC out 9001, HTTP and WebSocket 8765. All servers bind to localhost. Senders on other devices, such as an ESP32 or a phone, need a later opt-in `bind` setting that the window shows clearly.
 
+- The WebSocket is at `ws://localhost:8765/ws`. `http://localhost:8765/status` returns a JSON snapshot of the bridge.
+- `/state` goes out 30 times a second, to OSC out and to every WebSocket client. `/status` goes out when something changes. Repeated rejections and clamping are reported at most once a second.
+- A malformed message gets a `/status` reply starting with `Error:` and causes no motion. Over WebSocket the reply goes to the sender only.
+- `/pose` and the clip messages are parsed but answered with an error until Milestone 5.
+
+Any web page open in the student's browser can try to reach localhost. WebSocket connections are accepted from local pages (`http://localhost`, `http://127.0.0.1`), files opened from disk, the p5.js editor, programs that send no Origin header (TouchDesigner, Unity, Python), and origins listed in `network.allowed_origins`. Other origins are refused. Requests whose Host header is not localhost are refused too, which blocks DNS rebinding.
+
 ## 6. Status window and lifecycle
 
 Lessons from PrimusV3, where a Python server and separate browser windows had separate lifetimes and needed heartbeats, browser profiles, idle-quit rules, and orphan recovery to stay in step.
@@ -153,6 +162,10 @@ gain = 300
 osc_in = 9000
 osc_out = 9001
 http = 8765
+
+[network]
+bind = "127.0.0.1"
+allowed_origins = []      # extra web pages allowed to open a WebSocket
 ```
 
 ## 8. Builds

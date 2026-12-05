@@ -125,3 +125,11 @@ def test_vectors_need_the_right_length():
 def test_booleans_are_not_numbers():
     with pytest.raises(ConfigError, match="max_speed"):
         make_config(limits={"max_speed": True})
+
+
+def test_allowed_origins():
+    cfg = make_config(network={"allowed_origins": ["https://me.github.io"]})
+    assert cfg.network.allowed_origins == ("https://me.github.io",)
+    for bad in (["me.github.io"], ["https://me.github.io/"], ["https://me.github.io/page"], "https://x.org"):
+        with pytest.raises(ConfigError, match="allowed_origins"):
+            make_config(network={"allowed_origins": bad})

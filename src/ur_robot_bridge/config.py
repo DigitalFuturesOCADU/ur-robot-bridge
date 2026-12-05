@@ -98,6 +98,9 @@ class PortsConfig:
 @dataclass(frozen=True)
 class NetworkConfig:
     bind: str = "127.0.0.1"
+    # Web page origins, beyond local pages and the p5.js editor, that may open
+    # a WebSocket to the bridge. For example "https://example.github.io".
+    allowed_origins: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -245,11 +248,17 @@ def _ports(t: dict[str, Any]) -> PortsConfig:
 
 
 def _network(t: dict[str, Any]) -> NetworkConfig:
-    _no_unknown("network", t, {"bind"})
+    _no_unknown("network", t, {"bind", "allowed_origins"})
     bind = _str(t, "network", "bind", default="127.0.0.1")
     if bind not in LOOPBACK:
         raise ConfigError("network.bind must be localhost. Other addresses are not supported yet.")
-    return NetworkConfig(bind)
+    origins = t.get("allowed_origins", [])
+    if not isinstance(origins, list) or not all(isinstance(o, str) for o in origins):
+        raise ConfigError("network.allowed_origins must be a list of text")
+    for o in origins:
+        if not o.startswith(("http://", "https://")) or o.rstrip("/") != o or o.count("/") != 2:
+            raise ConfigError(f'network.allowed_origins entry "{o}" must look like "https://example.org"')
+    return NetworkConfig(bind, tuple(origins))
 
 
 def _looser_than_defaults(limits: LimitsConfig) -> list[str]:

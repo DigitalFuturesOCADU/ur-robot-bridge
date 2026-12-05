@@ -21,3 +21,5 @@ Decisions made during planning in November 2026, with the reasoning, so later wo
 | Message addresses have no arm name | One bridge drives one arm, so the same sender works on either arm. |
 | Servers bind to localhost by default | Senders on other devices are an opt-in for later milestones. |
 | A final gate in `limits.py` checks every setpoint | Follow mode and clip playback compute setpoints differently. One check at the driver boundary catches a bug in either. |
+| WebSocket connections are checked by Origin, and HTTP requests by Host | Any page in a student's browser could otherwise drive the arm through localhost. Local pages, files, the p5.js editor, and native programs stay allowed without setup. |
+| Servers run on asyncio, the servo loop on its own thread, sharing one lock | The servo loop needs steady timing that an event loop busy with network traffic cannot promise. One lock keeps message handling and motion steps from interleaving. |

@@ -44,3 +44,6 @@ http = 8765
 
 [network]
 bind = "127.0.0.1"
+# Web pages that may open a WebSocket to the bridge, beyond local pages, files
+# opened from disk, and the p5.js editor, which are always allowed.
+allowed_origins = []

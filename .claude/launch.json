@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "bridge-fake",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "ur-robot-bridge", "--config", "config/arm-a.example.toml", "--fake"],
+      "port": 8765
+    },
+    {
+      "name": "p5-follow-example",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "python", "-m", "http.server", "8000", "--bind", "127.0.0.1", "--directory", "examples/p5js/follow-mouse"],
+      "port": 8000
+    }
+  ]
+}

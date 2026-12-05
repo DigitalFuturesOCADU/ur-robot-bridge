@@ -4,7 +4,7 @@ A desktop app that lets creative coding tools drive a Universal Robots e-Series 
 
 It is being built for the Human-Robot Collaboration course in the Digital Futures program at OCAD University, and is meant to be useful beyond it.
 
-> **Status:** early development. Milestone 1 (config, limits, watchdog, follow mode against a fake driver) is in place. Nothing talks to a robot or a simulator yet. See [SPEC.md](SPEC.md).
+> **Status:** early development. Milestones 1 and 2 are in place: limits, watchdog, follow mode, and OSC and WebSocket messages, all against a fake driver. Nothing talks to a robot or a simulator yet. See [SPEC.md](SPEC.md).
 
 > **Not affiliated with Universal Robots.** This is an independent open-source project. It is not made, endorsed, or supported by Universal Robots A/S. "Universal Robots", "UR", and "PolyScope" are their trademarks.
 
@@ -37,7 +37,15 @@ uv sync
 uv run pytest
 ```
 
-Unit tests use a fake driver and need no robot, simulator, or network. The example config is in `config/arm-a.example.toml`.
+Unit tests use a fake driver and need no robot, simulator, or network beyond loopback. The example config is in `config/arm-a.example.toml`.
+
+Run the bridge against the fake robot:
+
+```bash
+uv run ur-robot-bridge --config config/arm-a.example.toml --fake
+```
+
+Then try the p5.js sender in [examples/p5js/follow-mouse](examples/p5js/follow-mouse).
 
 ## Licence
 

@@ -5,7 +5,13 @@ description = "Drive a Universal Robots e-Series arm from creative coding tools 
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = "MIT"
-dependencies = []
+dependencies = [
+    "aiohttp>=3.10,<4",
+    "python-osc>=1.9,<2",
+]
+
+[project.scripts]
+ur-robot-bridge = "ur_robot_bridge.app:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

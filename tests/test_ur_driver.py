@@ -31,6 +31,18 @@ class StubControl:
         self.calls.append(("servoL", tuple(pose), dt, lookahead, gain))
         return self.servo_result
 
+    def servoJ(self, q, speed, accel, dt, lookahead, gain):
+        self.calls.append(("servoJ", tuple(q), dt, lookahead, gain))
+        return self.servo_result
+
+    def teachMode(self):
+        self.calls.append(("teachMode",))
+        return True
+
+    def endTeachMode(self):
+        self.calls.append(("endTeachMode",))
+        return True
+
     def servoStop(self, decel):
         self.calls.append(("servoStop", decel))
 
@@ -118,6 +130,23 @@ def test_servo_l_passes_timing_and_maps_refusal(driver):
         driver.servo_l((0.0, -0.65, 0.4, 3.1416, 0.0, 0.0), 0.004, 0.1, 300)
 
 
+def test_servo_j_passes_timing_and_counts_as_a_sign_of_life(driver):
+    q = (-1.3, -1.7, -1.5, -1.4, 1.57, -2.9)
+    driver.servo_j(q, 0.004, 0.1, 300)
+    assert driver._control.calls[-1] == ("servoJ", q, 0.004, 0.1, 300)
+    driver.keepalive()
+    assert ("kickWatchdog",) not in driver._control.calls
+    driver._control.servo_result = False
+    with pytest.raises(DriverError):
+        driver.servo_j(q, 0.004, 0.1, 300)
+
+
+def test_freedrive_uses_teach_mode(driver):
+    driver.freedrive(True)
+    driver.freedrive(False)
+    assert driver._control.calls[-2:] == [("teachMode",), ("endTeachMode",)]
+
+
 def test_keepalive_kicks_only_in_periods_without_servo(driver):
     ctrl = driver._control
     driver.servo_l((0.0, -0.65, 0.4, 3.1416, 0.0, 0.0), 0.004, 0.1, 300)
@@ -130,6 +159,7 @@ def test_keepalive_kicks_only_in_periods_without_servo(driver):
 def test_stop_calls_never_raise_when_disconnected():
     d = URDriver("127.0.0.1")
     d.servo_stop(0.5)
+    d.freedrive(False)
     d.stop_script()
     d.keepalive()
     d.disconnect()

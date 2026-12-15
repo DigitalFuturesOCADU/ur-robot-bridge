@@ -32,7 +32,10 @@ from pythonosc.osc_server import AsyncIOOSCUDPServer
 from pythonosc.udp_client import SimpleUDPClient
 
 from .bridge import Bridge
+from .clips import ClipError
 from .config import Config
+from .driver.base import DriverError
+from .limits import MotionRefused
 from .messages import MAX_JSON_BYTES, Message, MessageError, from_json, status_message, to_json
 
 log = logging.getLogger(__name__)
@@ -95,6 +98,7 @@ class Servers:
         ports = self._cfg.ports
 
         app = web.Application(middlewares=[_check_host])
+        app.on_response_prepare.append(_no_stale_page)
         app.router.add_get("/", self._index)
         app.router.add_static("/ui/", WEB_DIR)
         app.router.add_get("/status", self._status)
@@ -103,6 +107,12 @@ class Servers:
         app.router.add_post("/api/resume", self._api_resume)
         app.router.add_post("/api/filter", self._api_filter)
         app.router.add_post("/api/shutdown", self._api_shutdown)
+        app.router.add_post("/api/clip/record", self._api_record)
+        app.router.add_post("/api/clip/save", self._api_save)
+        app.router.add_post("/api/clip/discard", self._api_discard)
+        app.router.add_post("/api/clip/pose", self._api_pose)
+        app.router.add_post("/api/clip/play", self._api_play)
+        app.router.add_post("/api/clip/stop", self._api_clip_stop)
         self._runner = web.AppRunner(app, access_log=None)
         await self._runner.setup()
         try:
@@ -207,6 +217,49 @@ class Servers:
             asyncio.get_running_loop().call_soon(self._on_exit)
         return web.json_response({"ok": True, "status": "Shutting down"})
 
+    # Clips. Recording and saving are for the person at the laptop, so they are
+    # window controls. Senders can play and stop clips with messages.
+
+    async def _clip_call(self, request: web.Request, call) -> web.Response:
+        """Run a clip action off the event loop, since some read and write files."""
+        self._check_control(request)
+        try:
+            body = await request.json() if request.can_read_body else {}
+            if not isinstance(body, dict):
+                raise ValueError("expected a JSON object")
+            text = await asyncio.get_running_loop().run_in_executor(None, call, body)
+        except (ClipError, MotionRefused, DriverError) as e:
+            return web.json_response({"ok": False, "status": str(e)})
+        except (ValueError, KeyError, TypeError) as e:
+            return web.json_response({"ok": False, "status": f"Bad request: {e}"}, status=400)
+        ok = not text.startswith(("Error", "No clip"))
+        return web.json_response({"ok": ok, "status": text})
+
+    async def _api_record(self, request: web.Request) -> web.Response:
+        return await self._clip_call(request, lambda b: self._bridge.record(
+            b["name"], freedrive=_flag(b, "freedrive", True), replace=_flag(b, "replace", False)))
+
+    async def _api_save(self, request: web.Request) -> web.Response:
+        return await self._clip_call(request, lambda b: self._bridge.save_recording())
+
+    async def _api_discard(self, request: web.Request) -> web.Response:
+        return await self._clip_call(request, lambda b: self._bridge.discard_recording())
+
+    async def _api_pose(self, request: web.Request) -> web.Response:
+        return await self._clip_call(request, lambda b: self._bridge.save_pose(b["name"], replace=_flag(b, "replace", False)))
+
+    async def _api_play(self, request: web.Request) -> web.Response:
+        def play(b):
+            speed = b.get("speed", 1.0)
+            if isinstance(speed, bool) or not isinstance(speed, (int, float)):
+                raise ValueError("speed must be a number")
+            return self._bridge.play(b["name"], float(speed))
+
+        return await self._clip_call(request, play)
+
+    async def _api_clip_stop(self, request: web.Request) -> web.Response:
+        return await self._clip_call(request, lambda b: self._bridge.stop_clip())
+
     async def _ws(self, request: web.Request) -> web.StreamResponse:
         origin = request.headers.get("Origin")
         if not origin_allowed(origin, self._cfg.network.allowed_origins):
@@ -264,3 +317,16 @@ async def _check_host(request: web.Request, handler):
     if not host_allowed(request.headers.get("Host")):
         raise web.HTTPForbidden(text="Host not allowed")
     return await handler(request)
+
+
+def _flag(body: dict, key: str, default: bool) -> bool:
+    v = body.get(key, default)
+    if not isinstance(v, bool):
+        raise ValueError(f"{key} must be true or false")
+    return v
+
+
+async def _no_stale_page(request: web.Request, response: web.StreamResponse) -> None:
+    """Make the browser check the window's files each load, so an updated bridge never runs an old page."""
+    if request.path == "/" or request.path.startswith("/ui/"):
+        response.headers["Cache-Control"] = "no-cache"

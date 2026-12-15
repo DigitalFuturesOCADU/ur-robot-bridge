@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from ur_robot_bridge.config import ConfigError, load_config, parse_config
@@ -133,3 +135,29 @@ def test_allowed_origins():
     for bad in (["me.github.io"], ["https://me.github.io/"], ["https://me.github.io/page"], "https://x.org"):
         with pytest.raises(ConfigError, match="allowed_origins"):
             make_config(network={"allowed_origins": bad})
+
+
+def test_clips_folder_is_taken_from_the_config_files_folder(tmp_path):
+    text = EXAMPLE.read_text().replace('# folder = "clips"', 'folder = "my-clips"')
+    p = tmp_path / "arm.toml"
+    p.write_text(text)
+    assert load_config(p).clips.folder == tmp_path / "my-clips"
+
+
+def test_clips_folder_defaults_to_documents_per_arm():
+    cfg = load_config(EXAMPLE)
+    assert cfg.clips.folder == Path("~/Documents/ur-robot-bridge/clips/arm-a").expanduser()
+    assert cfg.clips.max_seconds == 60
+
+
+def test_clips_cannot_be_longer_than_a_minute():
+    data = example_data()
+    data["clips"] = {"max_seconds": 120}
+    with pytest.raises(ConfigError, match="max_seconds"):
+        parse_config(data)
+
+
+def test_looser_joint_caps_are_warned_about():
+    data = example_data()
+    data["limits"]["max_joint_speed"] = 1.0
+    assert any("max_joint_speed" in w for w in parse_config(data).warnings)

@@ -25,7 +25,13 @@ COURSE_DEFAULTS = {
     "watchdog_ms": 250,
     "max_angular_speed": 0.3,
     "max_angular_accel": 1.0,
+    "max_joint_speed": 0.5,
+    "max_joint_accel": 1.0,
 }
+
+# Where clips go when the config does not say.
+DEFAULT_CLIPS_FOLDER = "~/Documents/ur-robot-bridge/clips"
+MAX_CLIP_SECONDS = 60.0
 
 # Below this clearance between the box floor and the table top, warn.
 TABLE_CLEARANCE_WARN = 0.05
@@ -68,6 +74,8 @@ class LimitsConfig:
     watchdog_ms: int = COURSE_DEFAULTS["watchdog_ms"]
     max_angular_speed: float = COURSE_DEFAULTS["max_angular_speed"]  # rad/s, tool orientation
     max_angular_accel: float = COURSE_DEFAULTS["max_angular_accel"]  # rad/s^2
+    max_joint_speed: float = COURSE_DEFAULTS["max_joint_speed"]  # rad/s, each joint, clips only
+    max_joint_accel: float = COURSE_DEFAULTS["max_joint_accel"]  # rad/s^2, each joint, clips only
 
     @property
     def watchdog_s(self) -> float:
@@ -108,6 +116,12 @@ class NetworkConfig:
 
 
 @dataclass(frozen=True)
+class ClipsConfig:
+    folder: Path
+    max_seconds: float = MAX_CLIP_SECONDS
+
+
+@dataclass(frozen=True)
 class Config:
     robot: RobotConfig
     tool: ToolConfig
@@ -116,6 +130,7 @@ class Config:
     servo: ServoConfig = field(default_factory=ServoConfig)
     ports: PortsConfig = field(default_factory=PortsConfig)
     network: NetworkConfig = field(default_factory=NetworkConfig)
+    clips: ClipsConfig = field(default_factory=lambda: ClipsConfig(Path(DEFAULT_CLIPS_FOLDER).expanduser()))
     warnings: tuple[str, ...] = ()
 
 
@@ -129,12 +144,15 @@ def load_config(path: str | Path) -> Config:
         raise ConfigError(f"Config file not found: {path}") from None
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"Config file {path} is not valid TOML: {e}") from None
-    return parse_config(data)
+    return parse_config(data, base_dir=path.resolve().parent)
 
 
-def parse_config(data: dict[str, Any]) -> Config:
-    """Validate a config already parsed from TOML."""
-    known = {"robot", "tool", "limits", "filter", "servo", "ports", "network"}
+def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> Config:
+    """Validate a config already parsed from TOML.
+
+    A relative clips folder is taken from base_dir, the config file's folder.
+    """
+    known = {"robot", "tool", "limits", "filter", "servo", "ports", "network", "clips"}
     _no_unknown("", data, known)
     for required in ("robot", "tool", "limits"):
         if required not in data:
@@ -147,6 +165,7 @@ def parse_config(data: dict[str, Any]) -> Config:
     servo = _servo(_table(data, "servo"))
     ports = _ports(_table(data, "ports"))
     network = _network(_table(data, "network"))
+    clips = _clips(_table(data, "clips"), robot.name, base_dir or Path.cwd())
 
     warnings = _looser_than_defaults(limits)
     clearance = limits.box_min[2] - limits.table_z
@@ -155,7 +174,7 @@ def parse_config(data: dict[str, Any]) -> Config:
             f"The box floor is {clearance * 1000:.0f} mm above the table top. "
             "Check that the gripper clears the table."
         )
-    return Config(robot, tool, limits, filt, servo, ports, network, tuple(warnings))
+    return Config(robot, tool, limits, filt, servo, ports, network, clips, tuple(warnings))
 
 
 # Sections
@@ -263,6 +282,18 @@ def _network(t: dict[str, Any]) -> NetworkConfig:
         if not o.startswith(("http://", "https://")) or o.rstrip("/") != o or o.count("/") != 2:
             raise ConfigError(f'network.allowed_origins entry "{o}" must look like "https://example.org"')
     return NetworkConfig(bind, tuple(origins))
+
+
+def _clips(t: dict[str, Any], arm: str, base_dir: Path) -> ClipsConfig:
+    _no_unknown("clips", t, {"folder", "max_seconds"})
+    default = f"{DEFAULT_CLIPS_FOLDER}/{arm}"
+    folder = Path(_str(t, "clips", "folder", default=default)).expanduser()
+    if not folder.is_absolute():
+        folder = base_dir / folder
+    max_seconds = _num(t, "clips", "max_seconds", default=MAX_CLIP_SECONDS)
+    if not 1.0 <= max_seconds <= MAX_CLIP_SECONDS:
+        raise ConfigError(f"clips.max_seconds must be between 1 and {MAX_CLIP_SECONDS:.0f}")
+    return ClipsConfig(folder, max_seconds)
 
 
 def _looser_than_defaults(limits: LimitsConfig) -> list[str]:

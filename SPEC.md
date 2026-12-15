@@ -34,10 +34,12 @@ Modules, roughly:
 | `bridge.py` | Ties driver, motion gate, and modes together. Servo loop thread |
 | `limits.py` | Workspace box, speed and acceleration caps, step limit, normalized-to-metres conversion |
 | `rotation.py` | Axis-angle and quaternion helpers for turning the tool |
+| `kinematics.py` | UR10e forward kinematics, so joint setpoints can be checked against the box |
+| `clips.py` | Clip files, clip checks, and playback planning |
 | `filters.py` | Target smoothing (One Euro filter or similar) |
 | `watchdog.py` | Stop motion when targets stop arriving |
 | `modes/follow.py` | Target following |
-| `modes/clips.py` | Record, store, and play clips |
+| `modes/clips.py` | Record and play clips and poses |
 | `touch.py` | Turn force readings into push, tap, and lean events |
 | `driver/ur.py` | The only module that imports `ur_rtde` |
 | `driver/fake.py` | In-memory robot for tests and offline UI work |
@@ -55,8 +57,8 @@ The driver is kept separate because it is good structure and makes the fake driv
 - **Robot-side watchdog.** On connect the bridge calls `setWatchdog`. Every servo period sends either a `servoL` or a `kickWatchdog`. If the robot hears nothing for the watchdog period, because the bridge froze or was killed, the controller ends the control script with a protective stop (C207A0) and the arm stops. Kicks do not count while `servoStop` brakes, so the period must outlast the slowest stop. It is `max(1 s, 2 × max_speed / max_accel)`, 1 s with the defaults. A 100 ms period made every press of Stop at speed end in a protective stop. Without it, a killed bridge left the arm holding position with the control script still running. A protective stop then needs clearing on the pendant, which is intended: a bridge that died mid-motion needs a person to look.
 - **Before driving, the bridge checks the robot is ready.** It reads robot and safety mode first and names the problem: emergency stop, protective stop, or brakes not released.
 - **`ur_rtde` is not thread-safe.** Every driver call goes through the bridge's one lock. A test that called the driver from a second thread while the servo loop ran hung inside `ur_rtde`.
-- **Clip recording** uses `teachMode()` (freedrive) and samples `getActualQ()` and `getActualTCPPose()` at a fixed rate into a clip file.
-- **Clip playback** first moves slowly with `moveJ` to the clip's start pose, then replays the samples. Playback speed is a fraction of recorded speed, capped by the limiter.
+- **Clip recording** samples `getActualQ()` and `getActualTCPPose()` at 125 Hz. Recording by hand turns on `teachMode()` (freedrive). Recording from targets leaves follow mode running and keeps what the sender made the arm do. See section 4a.
+- **Clip playback** streams `servoJ` through the motion gate: a slow joint move to the clip's start, then the recorded joint positions. It does not use `moveJ`, so every setpoint passes the same gate as follow mode. In URSim, playback stayed within 0.5 mm of the recorded path at full speed.
 - **Stopping** uses `servoStop()` or `speedStop()` with a deceleration, then `stopScript()` on shutdown.
 - **Protective stops** are reported in the window and sent to senders. The bridge never unlocks a protective stop by itself.
 
@@ -77,6 +79,8 @@ All values live in the config file. Defaults should be conservative. Proposed st
 | Max angular speed | 0.3 rad/s | Cap on how fast the tool turns. Half a turn takes about 11 s |
 | Max angular acceleration | 1.0 rad/s² | |
 | Watchdog timeout | 250 ms | No accepted target for this long means stop |
+| Max joint speed | 0.5 rad/s | Each joint, for clips and poses |
+| Max joint acceleration | 1.0 rad/s² | Each joint, for clips and poses |
 | Filter | One Euro, tuned in UI | |
 
 Targets outside the box are clamped to it, and the window shows that clamping happened.
@@ -93,7 +97,16 @@ How follow mode treats each target:
 
 Every setpoint sent to the driver passes a final gate in `limits.py`. It checks the box, finite values, and the linear and angular speed and acceleration between setpoints. A failure there is a bug, so the gate stops the arm and latches.
 
-Clips are checked against the box when saved and again before they play. A clip with any sample outside the box is refused. If the requested playback speed would exceed the speed cap, playback is slowed to fit.
+### 4a. Clips and poses
+
+A clip is joint positions sampled at 125 Hz while the arm moved, plus the TCP pose the robot reported with each. A pose is a clip with one sample. They are saved one JSON file each, named after the clip, in `clips.folder`.
+
+- **Recording.** Only from the window, by the person at the laptop. Record by hand turns on freedrive. Targets are ignored meanwhile, and Stop ends freedrive so the arm holds. Record from targets keeps follow mode running. A recording is capped at `clips.max_seconds` (60 s). Still time at both ends is trimmed to 0.25 s when saved. A recording where the arm did not move is not saved.
+- **Checks.** On save and again before playing, every sample must be inside the box, within joint range, recorded with the config's TCP, and consistent with the bridge's UR10e model (within 10 mm). A file that fails, for example because it was edited, is refused with the time of the first bad sample.
+- **Joint setpoints and the gate.** The gate computes the TCP for each joint setpoint with the UR10e's nominal DH parameters, and checks it against the box and the TCP speed, acceleration, and angular caps. It also caps each joint's speed and acceleration. Before any joint motion the gate compares its model with the robot's own TCP pose and refuses if they differ by more than 10 mm. In URSim they agree to well under a micron. **(to test)** on a calibrated UR10e.
+- **Planning.** Before a clip plays, every setpoint is computed and run through the gate's own checks. A clip that would go over a cap is slowed as a whole, which keeps its shape. The window and `/status` say which cap slowed it. Playback eases in and out over 0.5 s. The noise in hand-guided recordings is smoothed over 60 ms.
+- **Getting to the start.** Playback waits for the arm to be still, then moves to the clip's first joint positions at the approach share of the joint speed cap, with the tool at no more than the approach speed. If that move would leave the box, the clip is refused.
+- **Who has the arm.** One mode moves the arm at a time. `/clip/play` while following ends following without a stop. Targets are ignored while a clip plays. When the clip ends, the next target starts following with the usual first-target rule. `/clip/stop` stops and holds without latching. `/stop` latches as always.
 
 ## 5. Messages
 
@@ -102,8 +115,8 @@ Draft. Names and ranges are placeholders. OSC and WebSocket carry the same messa
 | Direction | Address | Args | Meaning |
 |---|---|---|---|
 | In | `/target` | x y z (0 to 1) | Position inside the workspace box |
-| In | `/pose` | name | Move to a named pose |
-| In | `/clip/play` | name, speed (0 to 1) | Play a saved clip |
+| In | `/pose` | name | Move slowly to a saved pose |
+| In | `/clip/play` | name, optional speed (above 0, up to 1, default 1) | Play a saved clip at that fraction of recorded speed |
 | In | `/clip/stop` | | Stop and hold |
 | In | `/stop` | | Stop all motion and latch |
 | In | `/resume` | | Clear a latched stop |
@@ -118,7 +131,7 @@ Default ports, to confirm: OSC in 9000, OSC out 9001, HTTP and WebSocket 8765. A
 - The WebSocket is at `ws://localhost:8765/ws`. `http://localhost:8765/status` returns a JSON snapshot of the bridge.
 - `/state` goes out 30 times a second, to OSC out and to every WebSocket client. `/status` goes out when something changes. Repeated rejections and clamping are reported at most once a second.
 - A malformed message gets a `/status` reply starting with `Error:` and causes no motion. Over WebSocket the reply goes to the sender only.
-- `/pose` and the clip messages are parsed but answered with an error until Milestone 5.
+- `/clip/play` and `/pose` reply at once with `Getting ready to play "name"`. Then `/status` reports `Moving slowly to the start of "name"`, `Playing "name" at 0.80 of recorded speed`, and `Finished: "name"` or `At pose: "name"`. An unknown name gets an error listing the saved ones. `/state` has mode `clip` and busy 1 while a clip plays.
 
 Any web page open in the student's browser can try to reach localhost. WebSocket connections are accepted from local pages (`http://localhost`, `http://127.0.0.1`), files opened from disk, the p5.js editor, programs that send no Origin header (TouchDesigner, Unity, Python), and origins listed in `network.allowed_origins`. Other origins are refused. Requests whose Host header is not localhost are refused too, which blocks DNS rebinding.
 
@@ -133,6 +146,8 @@ Lessons from PrimusV3, where a Python server and separate browser windows had se
 - Student sketches in their own browser connect over WebSocket but never control the bridge's lifetime.
 - The window is a page served by the bridge at `/`, polling `/status` ten times a second. It shows the target (sim or robot) and address, connection state, robot mode and safety status, the status line, live position on a top view of the box with a height bar, incoming message rate, WebSocket senders, clamping and rejection counts, the servo loop, config warnings, and a large Stop button. Space or Escape also press Stop. Resume is enabled only while stopped.
 - The filter can be tuned from the window while running. Changes are not saved. The window shows the `[filter]` lines to paste into the config.
+- The window's Clips card records, saves, discards, saves poses, and plays saved clips with a speed slider. It shows the clips folder. While typing a name, Space types a space; Escape still stops.
+- The page and its files are sent with `Cache-Control: no-cache`, so a browser or the window never runs an old page against a newer bridge.
 - The window's buttons use POST requests under `/api/`. Only the bridge's own page, or programs that send no Origin header, may use them, and each request needs an `X-Bridge-Control` header. A page on another site, or a student's page on another localhost port, cannot stop, resume, retune or quit the bridge. Senders use `/stop` and `/resume` messages instead.
 - The safety checksum is not available over RTDE, so the window does not show it. Check it on the pendant.
 
@@ -162,6 +177,8 @@ max_step = 0.05
 watchdog_ms = 250
 max_angular_speed = 0.3
 max_angular_accel = 1.0
+max_joint_speed = 0.5
+max_joint_accel = 1.0
 
 [filter]
 min_cutoff = 1.0
@@ -177,6 +194,10 @@ gain = 300
 osc_in = 9000
 osc_out = 9001
 http = 8765
+
+[clips]
+folder = "clips"          # relative to this file. Default ~/Documents/ur-robot-bridge/clips/<robot name>
+max_seconds = 60
 
 [network]
 bind = "127.0.0.1"

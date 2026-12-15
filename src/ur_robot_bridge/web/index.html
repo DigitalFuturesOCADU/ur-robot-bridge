@@ -83,6 +83,43 @@
       <pre id="filter-toml" class="mono"></pre>
     </section>
 
+    <section class="card wide" id="clips-card">
+      <h2>Clips and poses</h2>
+      <div class="clip-row">
+        <label for="clip-name" class="inline">Name</label>
+        <input id="clip-name" type="text" maxlength="40" placeholder="wave" autocomplete="off" spellcheck="false">
+        <label class="inline check"><input id="clip-replace" type="checkbox"> Replace</label>
+      </div>
+      <div class="clip-row" id="record-idle">
+        <button id="record-hand" type="button" class="action">Record by hand</button>
+        <button id="record-targets" type="button" class="action">Record from targets</button>
+        <button id="save-pose" type="button" class="action">Save pose</button>
+      </div>
+      <div class="clip-row recording" id="record-busy" hidden>
+        <span id="record-text" class="mono"></span>
+        <button id="record-save" type="button" class="action primary">Save</button>
+        <button id="record-discard" type="button" class="action">Discard</button>
+      </div>
+      <p id="record-warning" class="warn" hidden></p>
+      <p class="hint">
+        Record by hand turns on freedrive, so the arm can be pushed. Hold it while recording.
+        Stop ends freedrive and the arm holds where it is. Record from targets keeps what your sketch makes the arm do.
+      </p>
+      <div class="clip-row">
+        <label for="clip-speed" class="inline">Playback speed <span id="clip-speed-value" class="mono"></span></label>
+        <input id="clip-speed" type="range" min="5" max="100" step="5" value="100">
+        <button id="clip-stop" type="button" class="action">Stop clip</button>
+      </div>
+      <p id="clip-playing" class="mono muted"></p>
+      <table class="clips">
+        <thead><tr><th>Name</th><th>Kind</th><th>Length</th><th></th></tr></thead>
+        <tbody id="clip-list"></tbody>
+      </table>
+      <p id="clip-empty" class="hint">No clips yet.</p>
+      <p class="hint">Senders play them with <span class="mono">/clip/play name speed</span> and <span class="mono">/pose name</span>.
+        Saved in <span id="clip-folder" class="mono"></span></p>
+    </section>
+
     <section class="card">
       <h2>Connections</h2>
       <dl>

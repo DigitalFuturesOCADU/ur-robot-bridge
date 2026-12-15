@@ -16,8 +16,9 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import NoReturn
 
+from . import kinematics
 from .config import Config, LimitsConfig
-from .driver.base import DriverError, RobotDriver
+from .driver.base import DriverError, Joints6, RobotDriver
 from .rotation import Quat, angle_between, angular_velocity, conj, mul, quat_from_rotvec, rotvec_from_quat
 from .vec import Vec3, add, dist, is_finite, norm, scale, sub
 
@@ -166,6 +167,107 @@ class OrientationProfile:
         return self.orientation
 
 
+# How far a joint may turn from zero. UR e-Series joints allow +-360 degrees.
+JOINT_RANGE = 2 * math.pi - 1e-3
+
+# Names for the caps a joint setpoint is measured against, as the window says them.
+CAP_NAMES = {
+    "joint_speed": "the joint speed cap",
+    "joint_accel": "the joint acceleration cap",
+    "speed": "the speed cap",
+    "accel": "the acceleration cap",
+    "turn": "the angular speed cap",
+    "turn_accel": "the angular acceleration cap",
+}
+SPEED_CAPS = ("joint_speed", "speed", "turn")  # the rest are accelerations
+
+
+@dataclass
+class JointStep:
+    """One joint setpoint measured against the caps. reason is set if it breaks a hard rule."""
+
+    q: Joints6
+    reason: str = ""
+    ratios: dict[str, float] | None = None
+    qd: tuple[float, ...] = ()
+    position: Vec3 = (0.0, 0.0, 0.0)
+    velocity: Vec3 = (0.0, 0.0, 0.0)
+    orientation: Quat = (1.0, 0.0, 0.0, 0.0)
+    w: Vec3 = (0.0, 0.0, 0.0)
+
+    def over(self, slack: float = 1.0) -> str:
+        """The first cap this step goes over, or an empty string."""
+        if self.reason:
+            return self.reason
+        for name, r in (self.ratios or {}).items():
+            if r > slack * (1 + 1e-6) + 1e-9:
+                return f"Setpoint is at {r:.2f} times {CAP_NAMES[name]}"
+        return ""
+
+
+class JointPath:
+    """Follows a run of joint setpoints, one servo period apart, and measures each.
+
+    The motion gate uses it to check every joint setpoint. Clip planning uses
+    the same class to check a whole path before it runs, so a planned clip
+    never trips the gate.
+    """
+
+    def __init__(self, config: Config, workspace: Workspace) -> None:
+        self._limits = config.limits
+        self._tcp = config.tool.tcp_offset
+        self._workspace = workspace
+        self.dt = config.servo.dt
+        self.q: Joints6 | None = None
+        self._qd: tuple[float, ...] = (0.0,) * 6
+        self._p: Vec3 = (0.0, 0.0, 0.0)
+        self._v: Vec3 = (0.0, 0.0, 0.0)
+        self._o: Quat = (1.0, 0.0, 0.0, 0.0)
+        self._w: Vec3 = (0.0, 0.0, 0.0)
+
+    def reset(self, q: Joints6) -> None:
+        """Start from q, at rest."""
+        self.q = tuple(q)  # type: ignore[assignment]
+        self._qd = (0.0,) * 6
+        self._p, self._o = kinematics.frame(q, self._tcp)
+        self._v = (0.0, 0.0, 0.0)
+        self._w = (0.0, 0.0, 0.0)
+
+    def measure(self, q: Joints6) -> JointStep:
+        if self.q is None:
+            return JointStep(tuple(q), "Joint setpoint sent before begin_joints()")
+        if len(q) != 6 or not is_finite(q):
+            return JointStep(tuple(q), "Joint setpoint is not six finite numbers")
+        q = tuple(float(v) for v in q)  # type: ignore[assignment]
+        for i, v in enumerate(q):
+            if abs(v) > JOINT_RANGE:
+                return JointStep(q, f"Joint {i + 1} setpoint of {math.degrees(v):.0f} degrees is out of range")
+        position, orientation = kinematics.frame(q, self._tcp)
+        if not self._workspace.contains(position, tol=1e-6):
+            return JointStep(q, f"Setpoint {_fmt(position)} is outside the workspace box")
+        lim, dt = self._limits, self.dt
+        qd = tuple((a - b) / dt for a, b in zip(q, self.q))
+        velocity = scale(sub(position, self._p), 1.0 / dt)
+        w = angular_velocity(self._o, orientation, dt)
+        ratios = {
+            "joint_speed": max(abs(v) for v in qd) / lim.max_joint_speed,
+            "joint_accel": max(abs(a - b) for a, b in zip(qd, self._qd)) / dt / lim.max_joint_accel,
+            "speed": norm(velocity) / lim.max_speed,
+            "accel": norm(sub(velocity, self._v)) / dt / lim.max_accel,
+            "turn": angle_between(self._o, orientation) / dt / lim.max_angular_speed,
+            "turn_accel": norm(sub(w, self._w)) / dt / lim.max_angular_accel,
+        }
+        return JointStep(q, "", ratios, qd, position, velocity, orientation, w)
+
+    def commit(self, step: JointStep) -> None:
+        self.q = step.q
+        self._qd = step.qd
+        self._p = step.position
+        self._v = step.velocity
+        self._o = step.orientation
+        self._w = step.w
+
+
 class MotionRefused(RuntimeError):
     """The gate refused to move the robot. Motion has been stopped."""
 
@@ -191,6 +293,9 @@ class MotionGate:
         self._prev_vel: Vec3 = (0.0, 0.0, 0.0)
         self._prev_q: Quat = (1.0, 0.0, 0.0, 0.0)
         self._prev_w: Vec3 = (0.0, 0.0, 0.0)
+        self._joints = JointPath(config, self.workspace)
+        self._joint_run = False
+        self.freedrive_on = False
 
     # Lifecycle
 
@@ -231,16 +336,27 @@ class MotionGate:
     def actual_orientation(self) -> Quat:
         return quat_from_rotvec(tuple(self._driver.tcp_pose()[3:]))  # type: ignore[arg-type]
 
+    def actual_pose(self):
+        return tuple(self._driver.tcp_pose())
+
+    def actual_joints(self) -> Joints6:
+        return tuple(self._driver.joint_positions())  # type: ignore[return-value]
+
     @property
     def active(self) -> bool:
-        """True between begin() and the next stop."""
-        return self._prev is not None
+        """True between begin() or begin_joints() and the next stop or finish()."""
+        return self._prev is not None or self._joint_run
+
+    def new_joint_path(self) -> JointPath:
+        """A JointPath with the gate's rules, for checking a planned path ahead of time."""
+        return JointPath(self._cfg, self.workspace)
 
     # Motion
 
     def begin(self) -> tuple[Vec3, Quat]:
         """Start a run of setpoints from the actual TCP pose, and return it."""
         self._require_can_move()
+        self._joint_run = False
         pose = self._driver.tcp_pose()
         position: Vec3 = tuple(pose[:3])  # type: ignore[assignment]
         orientation = quat_from_rotvec(tuple(pose[3:]))  # type: ignore[arg-type]
@@ -255,10 +371,82 @@ class MotionGate:
         self._prev_w = (0.0, 0.0, 0.0)
         return position, orientation
 
+    def begin_joints(self) -> Joints6:
+        """Start a run of joint setpoints from the actual joint positions, and return them.
+
+        Refuses if the bridge's model of the arm disagrees with the robot's own
+        TCP pose, because the box checks on joint setpoints rely on that model.
+        """
+        self._require_can_move()
+        q = self.actual_joints()
+        pose = self._driver.tcp_pose()
+        model = kinematics.forward(q, self._cfg.tool.tcp_offset)
+        error = dist(model[:3], pose[:3])
+        turn = angle_between(quat_from_rotvec(tuple(model[3:])), quat_from_rotvec(tuple(pose[3:])))  # type: ignore[arg-type]
+        if error > kinematics.KINEMATICS_TOLERANCE or turn > 2 * kinematics.KINEMATICS_TOLERANCE:
+            self._refuse(
+                f"The bridge's UR10e model puts the tool {error * 1000:.0f} mm from where the robot reports it. "
+                "Clips need a UR10e with the TCP set as in the config"
+            )
+        if not self.workspace.contains(tuple(pose[:3]), tol=1e-3):  # type: ignore[arg-type]
+            self._refuse(
+                f"The tool is outside the workspace box, at {_fmt(tuple(pose[:3]))}. "
+                "Move it inside with the teach pendant, then resume"
+            )
+        self._prev = None
+        self._joints.reset(q)
+        self._joint_run = True
+        return q
+
+    def servo_joints(self, q: Joints6) -> None:
+        """Send one joint setpoint, one servo period after the previous one."""
+        self._require_can_move()
+        if not self._joint_run:
+            self._refuse("Joint setpoint sent before begin_joints()")
+        step = self._joints.measure(q)
+        problem = step.over()
+        if problem:
+            self._refuse(problem)
+        try:
+            self._driver.servo_j(step.q, self.dt, self._cfg.servo.lookahead, self._cfg.servo.gain)
+        except DriverError as e:
+            self.stop(f"Driver error: {e}", latch=True)
+            raise MotionRefused(str(e)) from e
+        self._joints.commit(step)
+
+    def finish(self) -> None:
+        """End a run that has come to rest. Not a stop: nothing is latched or counted."""
+        try:
+            self._driver.servo_stop(self._cfg.limits.max_accel)
+        except Exception:
+            pass
+        self._prev = None
+        self._prev_vel = (0.0, 0.0, 0.0)
+        self._joint_run = False
+
+    def set_freedrive(self, on: bool) -> None:
+        """Let a person guide the arm by hand, or end that. Ending never raises."""
+        if not on:
+            if self.freedrive_on:
+                self.freedrive_on = False
+                try:
+                    self._driver.freedrive(False)
+                except Exception:
+                    pass
+            return
+        self._require_can_move()
+        if self.active:
+            raise MotionRefused("The arm is moving. Wait until it stops")
+        try:
+            self._driver.freedrive(True)
+        except DriverError as e:
+            raise MotionRefused(f"Could not start freedrive: {e}") from e
+        self.freedrive_on = True
+
     def servo_to(self, position: Vec3, orientation: Quat) -> None:
         """Send one setpoint, one servo period after the previous one."""
         self._require_can_move()
-        if self._prev is None:
+        if self._prev is None or self._joint_run:
             self._refuse("Setpoint sent before begin()")
         if len(position) != 3 or not is_finite(position):
             self._refuse("Setpoint is not three finite numbers")
@@ -302,12 +490,14 @@ class MotionGate:
 
     def stop(self, reason: str, *, latch: bool) -> None:
         """Stop motion. Never raises. A latched stop needs resume()."""
+        self.set_freedrive(False)
         try:
             self._driver.servo_stop(self._cfg.limits.max_accel)
         except Exception:
             pass
         self._prev = None
         self._prev_vel = (0.0, 0.0, 0.0)
+        self._joint_run = False
         self.stop_count += 1
         self.last_stop_reason = reason
         if latch:
@@ -329,6 +519,8 @@ class MotionGate:
     def _require_can_move(self) -> None:
         if self.latched:
             raise MotionRefused(f"Stopped: {self.latch_reason} Resume to continue.")
+        if self.freedrive_on:
+            raise MotionRefused("Freedrive is on. Save or discard the recording first")
         if not self._tcp_checked:
             raise MotionRefused("The robot's TCP has not been checked against the config")
         state = self._driver.state()

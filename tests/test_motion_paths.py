@@ -8,7 +8,8 @@ SRC = Path(__file__).resolve().parent.parent / "src" / "ur_robot_bridge"
 # Driver motion methods, and ur_rtde's own names for motion calls.
 MOTION_CALL = re.compile(
     r"\.(servo_l|servo_j|speed_l|speed_j|move_l|move_j|"
-    r"servoL|servoJ|speedL|speedJ|moveL|moveJ|moveUntilContact|forceMode)\s*\("
+    r"servoL|servoJ|speedL|speedJ|moveL|moveJ|moveUntilContact|forceMode|"
+    r"freedrive|teachMode)\s*\("
 )
 
 ALLOWED = {SRC / "limits.py", SRC / "driver" / "ur.py"}

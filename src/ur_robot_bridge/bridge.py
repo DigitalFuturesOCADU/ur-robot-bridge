@@ -1,18 +1,24 @@
-"""The bridge core: one driver, one motion gate, follow mode, and the servo loop.
+"""The bridge core: one driver, one motion gate, the modes, and the servo loop.
 
 Message servers run on an asyncio thread and the servo loop on its own thread.
-Both reach follow mode and the gate only through Bridge methods, which hold one
-lock, so the two threads never interleave inside a motion step.
+Both reach the modes and the gate only through Bridge methods, which hold one
+lock, so the two threads never interleave inside a motion step. Clip
+preparation runs on a worker thread and takes the same lock.
+
+Modes: follow (targets from senders), clip playback, and recording. Only one
+moves the arm at a time.
 """
 
 from __future__ import annotations
 
+import collections
 import logging
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from .clips import ClipError, ClipStore, check_name
 from .config import Config
 from .driver.base import RobotDriver
 from .limits import MotionGate, MotionRefused
@@ -29,6 +35,7 @@ from .messages import (
     state_message,
     status_message,
 )
+from .modes.clips import ClipPlayer, Recorder, clip_from_recording, pose_clip
 from .modes.follow import FollowMode, FollowState
 
 log = logging.getLogger(__name__)
@@ -44,6 +51,10 @@ class Bridge:
         self._lock = threading.RLock()
         self.gate = MotionGate(driver, config)
         self.follow = FollowMode(self.gate, config)
+        self.store = ClipStore(config.clips.folder)
+        self.recorder = Recorder(self.gate, config, self.store)
+        self.player = ClipPlayer(self.gate, config, self.store, self._lock, self._event)
+        self._events: collections.deque[str] = collections.deque(maxlen=50)
         self._loop: ServoLoop | None = None
         self._status = _StatusTracker(clock)
         self.messages_in = 0
@@ -62,7 +73,7 @@ class Bridge:
     def shutdown(self) -> None:
         """Stop motion first, then the servo loop, then disconnect."""
         with self._lock:
-            self.follow.stop("Bridge shutting down")
+            self._stop_all("Bridge shutting down")
         if self._loop is not None:
             self._loop.stop()
             self._loop = None
@@ -83,23 +94,121 @@ class Bridge:
         with self._lock:
             match cmd:
                 case Target(normalized):
+                    if self.player.active or self._freedrive_recording():
+                        self.follow.stats.ignored += 1  # another mode has the arm
+                        return None
                     point = self.follow.workspace.from_normalized(normalized)
                     self.follow.on_target(point, self._clock())
                     return None
                 case Stop():
-                    self.follow.stop("Stop message")
+                    self._stop_all("Stop message")
                     return status_message("Stopped. Send /resume to continue.")
                 case Resume():
                     return self._resume()
                 case ClipStop():
+                    if self.player.stop("Clip stopped"):
+                        return status_message("Clip stopped")
                     return status_message("No clip is playing")
-                case Pose() | ClipPlay():
-                    return status_message("Error: named poses and clips are not available yet")
+                case ClipPlay(name, speed):
+                    return self._play(name, speed, pose_only=False)
+                case Pose(name):
+                    return self._play(name, 1.0, pose_only=True)
         return None
 
     def stop(self, reason: str = "Stop button") -> None:
         with self._lock:
-            self.follow.stop(reason)
+            self._stop_all(reason)
+
+    def _stop_all(self, reason: str) -> None:
+        """Stop and latch, whatever is moving the arm. Freedrive ends too."""
+        self.follow.stop(reason)
+        self.player.cancel()
+        if self.recorder.active:
+            self.recorder.discard()
+            self._event("Recording discarded")
+
+    # Clips
+
+    def play(self, name: str, speed: float = 1.0) -> str:
+        with self._lock:
+            reply = self._play(name, speed, pose_only=False)
+        return reply.args[0]  # type: ignore[return-value]
+
+    def stop_clip(self) -> str:
+        with self._lock:
+            return "Clip stopped" if self.player.stop("Clip stopped") else "No clip is playing"
+
+    def _play(self, name: str, speed: float, *, pose_only: bool) -> Message:
+        if self.recorder.active:
+            return status_message("Error: recording. Save or discard the recording first")
+        if not 0.0 < speed <= 1.0:
+            return status_message("Error: speed must be above 0 and at most 1")
+        try:
+            name = check_name(name)
+            if not self.store.exists(name):
+                self.store.load(name)  # raises, naming the saved clips
+            if self.player.active:
+                self.player.stop("Another clip started")
+            self.follow.release()
+            return status_message(self.player.play(name, speed, pose_only=pose_only))
+        except ClipError as e:
+            return status_message(f"Error: {e}")
+
+    def record(self, name: str, *, freedrive: bool, replace: bool = False) -> str:
+        """Start recording. Raises ClipError with a reason if it cannot."""
+        with self._lock:
+            if self.gate.latched:
+                raise ClipError(f"Stopped: {self.gate.latch_reason} Resume first.")
+            if self.player.active:
+                raise ClipError("A clip is playing. Stop it first.")
+            if freedrive and self.follow.state is not FollowState.IDLE:
+                raise ClipError("The arm is following targets. Stop sending them and wait for it to stop.")
+            text = self.recorder.start(name, freedrive=freedrive, replace=replace)
+        self._event(text)
+        return text
+
+    def save_recording(self) -> str:
+        """End the recording, then trim, check and save it. Slow: call off the event loop."""
+        with self._lock:
+            rec = self.recorder.take()
+        try:
+            clip = clip_from_recording(rec, self.config)
+            self.store.save(clip, replace=rec.replace)
+        except ClipError as e:
+            self._event(f"Error: {e}")
+            raise
+        text = f'Saved "{clip.name}", {clip.seconds:.1f} s'
+        log.info("%s to %s", text, self.store.folder)
+        self._event(text)
+        return text
+
+    def discard_recording(self) -> str:
+        with self._lock:
+            if not self.recorder.active:
+                return "Nothing is being recorded"
+            self.recorder.discard()
+        self._event("Recording discarded")
+        return "Recording discarded"
+
+    def save_pose(self, name: str, *, replace: bool = False) -> str:
+        """Save where the arm is now as a named pose."""
+        with self._lock:
+            q = self.gate.actual_joints()
+            pose = self.gate.actual_pose()
+        clip = pose_clip(name, q, pose, self.config)  # type: ignore[arg-type]
+        self.store.save(clip, replace=replace)
+        text = f'Saved pose "{clip.name}"'
+        self._event(text)
+        return text
+
+    def _freedrive_recording(self) -> bool:
+        rec = self.recorder.current
+        return rec is not None and rec.freedrive
+
+    def _event(self, text: str) -> None:
+        """A status line for senders and the log. Safe from any thread."""
+        self._events.append(text)
+        (log.warning if text.startswith("Error") else log.info)("%s", text)
 
     def resume(self) -> Message:
         with self._lock:
@@ -129,17 +238,20 @@ class Bridge:
     def tick(self) -> None:
         with self._lock:
             self.follow.tick(self._clock())
+            self.player.tick()
+            self.recorder.tick()
             self.gate.keepalive()
 
     def fault(self, error: BaseException) -> None:
         """Something failed in the servo loop. Stop first, then report."""
         with self._lock:
-            self.follow.stop(f"Internal error: {error}")
+            self._stop_all(f"Internal error: {error}")
         log.exception("Servo loop error, motion stopped", exc_info=error)
 
     # State out
 
     def snapshot(self) -> dict[str, Any]:
+        saved = self.store.list()  # reads files when the folder changes, so outside the lock
         with self._lock:
             robot = self._driver.state()
             position = None
@@ -164,7 +276,7 @@ class Bridge:
                 },
                 "mode": self.mode,
                 "status_text": self._status_text(),
-                "busy": self.follow.state is FollowState.APPROACH,
+                "busy": self.follow.state is FollowState.APPROACH or self.player.active,
                 "workspace": {"min": list(self.config.limits.box_min), "max": list(self.config.limits.box_max)},
                 "position": position,
                 "normalized": normalized,
@@ -187,16 +299,37 @@ class Bridge:
                 },
                 "filter": dict(zip(("min_cutoff", "beta", "d_cutoff"), self.follow.filter.settings)),
                 "warnings": list(self.config.warnings),
+                "clips": {
+                    "folder": str(self.store.folder),
+                    "saved": saved,
+                    "playing": self.player.status(),
+                    "recording": self.recorder.status(),
+                },
             }
 
     def _status_text(self) -> str:
         if self.gate.latched:
             return f"Stopped: {self.gate.latch_reason}"
+        if self.player.active:
+            return self.player.text()
+        rec = self.recorder.current
+        if rec is not None:
+            seconds = max(0, len(rec.q) - 1) / rec.rate_hz
+            if rec.full:
+                return f'Recording "{rec.name}" is full at {seconds:.0f} s. Save or discard it'
+            how = "guide the arm by hand" if rec.freedrive else "from targets"
+            return f'Recording "{rec.name}", {how}: {seconds:.1f} s'
         return _MODE_TEXT.get(self.mode, self.mode)
 
     @property
     def mode(self) -> str:
-        return "stopped" if self.gate.latched else self.follow.state.value
+        if self.gate.latched:
+            return "stopped"
+        if self.player.active:
+            return "clip"
+        if self._freedrive_recording():
+            return "record"
+        return self.follow.state.value
 
     def state_message(self, snap: dict[str, Any] | None = None) -> Message | None:
         snap = snap or self.snapshot()
@@ -206,7 +339,10 @@ class Bridge:
 
     def status_updates(self, snap: dict[str, Any] | None = None) -> list[Message]:
         """Status messages for anything that changed since the last call."""
-        return [status_message(t) for t in self._status.update(snap or self.snapshot())]
+        events = []
+        while self._events:
+            events.append(self._events.popleft())
+        return [status_message(t) for t in events + self._status.update(snap or self.snapshot())]
 
 
 class ServoLoop(threading.Thread):
@@ -256,7 +392,8 @@ class _StatusTracker:
                 out.append(f"Paused: {snap['last_stop_reason']}")
         if snap["mode"] != self.mode:
             self.mode = snap["mode"]
-            out.append(_MODE_TEXT.get(self.mode, self.mode) if self.mode != "stopped" else f"Stopped: {snap['latch_reason']}")
+            if self.mode not in ("clip", "record"):  # their own events say what is happening
+                out.append(_MODE_TEXT.get(self.mode, self.mode) if self.mode != "stopped" else f"Stopped: {snap['latch_reason']}")
         t = snap["targets"]
         if t["rejected"] != self.rejected:
             self.rejected = t["rejected"]

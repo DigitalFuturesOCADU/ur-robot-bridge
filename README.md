@@ -4,7 +4,7 @@ A desktop app that lets creative coding tools drive a Universal Robots e-Series 
 
 It is being built for the Human-Robot Collaboration course in the Digital Futures program at OCAD University, and is meant to be useful beyond it.
 
-> **Status:** early development. Milestones 1 to 4 are in place: limits, watchdog, follow mode, OSC and WebSocket messages, the UR driver, and the status window, tested against a fake driver and URSim. It has not driven a real arm yet. See [SPEC.md](SPEC.md).
+> **Status:** early development. Milestones 1 to 5 are in place: limits, watchdog, follow mode, OSC and WebSocket messages, the UR driver, the status window, and clips, tested against a fake driver and URSim. It has not driven a real arm yet. See [SPEC.md](SPEC.md).
 
 > **Not affiliated with Universal Robots.** This is an independent open-source project. It is not made, endorsed, or supported by Universal Robots A/S. "Universal Robots", "UR", and "PolyScope" are their trademarks.
 
@@ -56,6 +56,8 @@ uv run ur-robot-bridge --config config/arm-a.example.toml --fake --no-window   #
 ```
 
 Only one bridge runs per laptop. A second one explains why it will not start.
+
+Clips: in the window's Clips card, type a name, press Record by hand (freedrive) or Record from targets, then Save. Save pose keeps where the arm is now. Senders play clips with `/clip/play wave 0.5` and go to poses with `/pose home`. Files go in `~/Documents/ur-robot-bridge/clips/<arm name>` unless the config's `[clips]` section says otherwise.
 
 ### URSim
 

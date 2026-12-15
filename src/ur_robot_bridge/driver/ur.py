@@ -161,6 +161,32 @@ class URDriver:
         if ok is False:
             raise DriverError("servoL was refused by the robot")
 
+    def servo_j(self, q: Joints6, dt: float, lookahead: float, gain: float) -> None:
+        # servoJ takes speed and acceleration arguments that it does not use.
+        try:
+            ok = self._ctrl().servoJ(list(q), 0.0, 0.0, dt, lookahead, gain)
+            self._sent_this_period = True
+        except RuntimeError as e:
+            raise DriverError(str(e)) from e
+        if ok is False:
+            raise DriverError("servoJ was refused by the robot")
+
+    def freedrive(self, on: bool) -> None:
+        if on:
+            try:
+                ok = self._ctrl().teachMode()
+            except RuntimeError as e:
+                raise DriverError(str(e)) from e
+            if ok is False:
+                raise DriverError("The robot refused freedrive")
+            return
+        if self._control is None:
+            return
+        try:
+            self._control.endTeachMode()
+        except Exception as e:
+            log.warning("endTeachMode failed: %s", e)
+
     def servo_stop(self, decel: float) -> None:
         if self._control is None:
             return

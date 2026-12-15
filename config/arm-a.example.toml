@@ -28,6 +28,8 @@ max_step = 0.05           # m, larger jumps while following are rejected
 watchdog_ms = 250
 max_angular_speed = 0.3  # rad/s, how fast the tool may turn toward the fixed orientation
 max_angular_accel = 1.0  # rad/s^2
+max_joint_speed = 0.5    # rad/s, each joint, when playing clips
+max_joint_accel = 1.0    # rad/s^2, each joint, when playing clips
 
 [filter]
 min_cutoff = 1.0
@@ -43,6 +45,12 @@ gain = 300
 osc_in = 9000
 osc_out = 9001
 http = 8765
+
+[clips]
+# Recorded clips and poses, one file each. A relative folder is taken from
+# this file's folder. Default: ~/Documents/ur-robot-bridge/clips/<robot name>
+# folder = "clips"
+max_seconds = 60          # longest recording
 
 [network]
 bind = "127.0.0.1"

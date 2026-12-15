@@ -138,3 +138,94 @@ def test_stop_while_moving_fast_leaves_no_protective_stop(bridge):
         state = bridge.gate._driver.state()
     assert state.connected and not state.protective_stop, state
     assert bridge.resume().args[0] == "Resumed"
+
+
+# Clips
+
+
+def _joints(b: Bridge):
+    with b._lock:
+        return b.gate.actual_joints()
+
+
+def _wait_clip(b: Bridge, timeout: float = 90.0) -> list:
+    """Wait for the clip to finish, sampling the joints along the way."""
+    seen = []
+    end = time.monotonic() + timeout
+    while b.player.active:
+        assert time.monotonic() < end, "clip did not finish"
+        seen.append(_joints(b))
+        time.sleep(0.02)
+    return seen
+
+
+def _no_protective_stop(b: Bridge):
+    with b._lock:
+        state = b.gate._driver.state()
+    assert state.connected and not state.protective_stop and not state.emergency_stop, state
+
+
+def test_record_from_targets_then_play_it_back(bridge):
+    w = bridge.gate.workspace
+    start = w.to_normalized(_pose(bridge)[:3])
+    _hold(bridge, start, 0.5)
+    bridge.record("ursim-arc", freedrive=False, replace=True)
+    t0 = time.monotonic()
+    while (el := time.monotonic() - t0) < 3.0:  # an arc of about 60 mm at 0.04 m/s
+        a = math.pi * el / 3.0
+        _target(bridge, start[0] + 0.06 * math.sin(a) / (w.max[0] - w.min[0]),
+                start[1] + 0.03 * (1 - math.cos(a)) / (w.max[1] - w.min[1]), start[2])
+        time.sleep(1 / 60)
+    end_target = (start[0], start[1] + 0.06 / (w.max[1] - w.min[1]), start[2])
+    _hold(bridge, end_target, 1.0)
+    text = bridge.save_recording()
+    assert text.startswith('Saved "ursim-arc"')
+    clip = bridge.store.load("ursim-arc")
+    assert clip.seconds > 2.5
+
+    # Move away, let follow mode time out, then play the clip from there.
+    _hold(bridge, (start[0] - 0.05, start[1] - 0.05, start[2] + 0.05), 3.0)
+    time.sleep(0.6)
+    assert bridge.mode == "idle"
+    bridge.status_updates()
+    reply = bridge.handle(Message("/clip/play", ["ursim-arc", 1.0]))
+    assert reply.args[0] == 'Getting ready to play "ursim-arc"'
+    seen = _wait_clip(bridge)
+    updates = [m.args[0] for m in bridge.status_updates()]
+    assert 'Finished: "ursim-arc"' in updates, updates
+    _no_protective_stop(bridge)
+    assert not bridge.gate.latched
+    # The arm ends where the recording ended, with the same joint positions.
+    time.sleep(0.3)
+    q = _joints(bridge)
+    assert max(abs(a - b) for a, b in zip(q, clip.q[-1])) < 0.003
+    assert math.dist(_pose(bridge)[:3], clip.pose[-1][:3]) < 0.003
+    assert len(seen) > 50
+
+
+def test_freedrive_recording_starts_and_ends_cleanly(bridge):
+    bridge.record("ursim-hand", freedrive=True, replace=True)
+    assert bridge.gate.freedrive_on and bridge.mode == "record"
+    time.sleep(1.0)  # URSim cannot be pushed, so nothing moves
+    assert bridge.discard_recording() == "Recording discarded"
+    assert not bridge.gate.freedrive_on
+    _no_protective_stop(bridge)
+    # The arm can still be driven after freedrive.
+    start = bridge.gate.workspace.to_normalized(_pose(bridge)[:3])
+    _hold(bridge, start, 1.0)
+    assert bridge.mode == "follow"
+
+
+def test_save_a_pose_and_go_back_to_it(bridge):
+    here = _pose(bridge)
+    bridge.save_pose("ursim-pose", replace=True)
+    start = bridge.gate.workspace.to_normalized(here[:3])
+    _hold(bridge, (start[0] + 0.06, start[1], start[2] - 0.06), 3.0)
+    time.sleep(0.6)
+    assert math.dist(_pose(bridge)[:3], here[:3]) > 0.02
+    reply = bridge.handle(Message("/pose", ["ursim-pose"]))
+    assert reply.args[0] == 'Getting ready to play "ursim-pose"'
+    _wait_clip(bridge)
+    time.sleep(0.3)
+    assert math.dist(_pose(bridge)[:3], here[:3]) < 0.002
+    _no_protective_stop(bridge)

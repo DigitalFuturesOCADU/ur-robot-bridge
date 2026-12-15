@@ -121,6 +121,12 @@ class FollowMode:
         self._gate.stop(reason, latch=True)
         self._to_idle()
 
+    def release(self) -> None:
+        """Hand the arm to another mode. Ends a run without latching or counting a stop."""
+        if self.state is not FollowState.IDLE:
+            self._gate.finish()
+        self._to_idle()
+
     def resume(self) -> None:
         self._gate.resume()
 

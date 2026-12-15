@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -21,6 +22,8 @@ def example_data() -> dict:
 def make_config(**sections) -> Config:
     """The example config with some values replaced, e.g. limits={"max_step": 0.02}."""
     data = copy.deepcopy(example_data())
+    # Tests never touch the real clips folder in ~/Documents.
+    data["clips"] = {"folder": tempfile.mkdtemp(prefix="clips-")}
     for section, values in sections.items():
         data.setdefault(section, {}).update(values)
     return parse_config(data)

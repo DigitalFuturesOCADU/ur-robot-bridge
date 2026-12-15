@@ -36,11 +36,88 @@ async function control(path, body) {
 $("stop").addEventListener("click", () => control("/api/stop"));
 $("resume").addEventListener("click", () => control("/api/resume"));
 document.addEventListener("keydown", (e) => {
-  if (e.code === "Space" || e.code === "Escape") {
+  // Space stops the arm, except while typing in a text field. Escape always does.
+  const typing = e.target instanceof HTMLInputElement && e.target.type === "text";
+  if (e.code === "Escape" || (e.code === "Space" && !typing)) {
     e.preventDefault();
     control("/api/stop");
   }
 });
+
+// Clips
+
+const clipName = () => $("clip-name").value.trim();
+const clipReplace = () => $("clip-replace").checked;
+const clipSpeed = () => +$("clip-speed").value / 100;
+
+$("record-hand").addEventListener("click", () =>
+  control("/api/clip/record", { name: clipName(), freedrive: true, replace: clipReplace() }));
+$("record-targets").addEventListener("click", () =>
+  control("/api/clip/record", { name: clipName(), freedrive: false, replace: clipReplace() }));
+$("record-save").addEventListener("click", () => control("/api/clip/save"));
+$("record-discard").addEventListener("click", () => control("/api/clip/discard"));
+$("save-pose").addEventListener("click", () => control("/api/clip/pose", { name: clipName(), replace: clipReplace() }));
+$("clip-stop").addEventListener("click", () => control("/api/clip/stop"));
+$("clip-speed").addEventListener("input", () => setText("clip-speed-value", clipSpeed().toFixed(2)));
+setText("clip-speed-value", clipSpeed().toFixed(2));
+$("clip-list").addEventListener("click", (e) => {
+  const name = e.target.dataset && e.target.dataset.play;
+  if (name) control("/api/clip/play", { name, speed: clipSpeed() });
+});
+
+function renderClips(s) {
+  const c = s.clips;
+  if (!c) return;
+  setText("clip-folder", c.folder);
+  const rec = c.recording;
+  $("record-idle").hidden = !!rec;
+  $("record-busy").hidden = !rec;
+  if (rec) {
+    const how = rec.freedrive ? "by hand" : "from targets";
+    setText("record-text", rec.full
+      ? `"${rec.name}" is full at ${rec.max_seconds} s`
+      : `Recording "${rec.name}" ${how}: ${rec.seconds.toFixed(1)} of ${rec.max_seconds} s`);
+  }
+  const warning = $("record-warning");
+  const left = rec && rec.left_box_at != null;
+  warning.hidden = !left;
+  if (left) setText("record-warning", `The tool left the box at ${rec.left_box_at.toFixed(1)} s. This recording will be refused. Discard it and record again inside the box.`);
+  const blocked = s.latched || !!c.playing;
+  for (const id of ["record-hand", "record-targets", "save-pose"]) $(id).disabled = blocked || !s.robot.connected;
+  $("record-hand").disabled ||= s.mode === "follow" || s.mode === "approach";
+  $("clip-stop").disabled = !c.playing;
+
+  const p = c.playing;
+  let playing = "";
+  if (p) {
+    playing = p.state === "preparing" ? `Getting ready: ${p.name}` : `${p.state === "approach" ? "Moving to the start of" : "Playing"} ${p.name}: ${p.elapsed.toFixed(1)} of ${p.seconds.toFixed(1)} s`;
+    if (p.state === "playing") playing += `, at ${p.speed.toFixed(2)} speed${p.slowed_by ? ", slowed by " + p.slowed_by : ""}`;
+  }
+  setText("clip-playing", playing);
+
+  const key = JSON.stringify([c.saved, p && p.name, blocked, s.robot.connected, !!rec]);
+  const list = $("clip-list");
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  $("clip-empty").hidden = c.saved.length > 0;
+  list.replaceChildren(...c.saved.map((item) => {
+    const tr = document.createElement("tr");
+    if (p && p.name === item.name) tr.className = "playing";
+    const cells = [item.name, item.kind, item.kind === "clip" ? `${item.seconds.toFixed(1)} s` : "-"];
+    for (const text of cells) tr.append(Object.assign(document.createElement("td"), { textContent: text }));
+    const td = document.createElement("td");
+    if (item.kind !== "damaged") {
+      const b = Object.assign(document.createElement("button"), {
+        type: "button", className: "action", textContent: item.kind === "pose" ? "Go" : "Play",
+      });
+      b.dataset.play = item.name;
+      b.disabled = s.latched || !s.robot.connected || !!rec;
+      td.append(b);
+    }
+    tr.append(td);
+    return tr;
+  }));
+}
 
 let filterTimer = null;
 function sendFilter() {
@@ -89,10 +166,12 @@ function render(s) {
 
   setText("status-text", s.status_text);
   const state = document.querySelector(".state");
-  state.className = `state ${s.latched ? "stopped" : s.mode === "follow" ? "ok" : s.busy ? "busy" : ""}`;
+  state.className = `state ${s.latched ? "stopped" : s.mode === "follow" ? "ok" : s.busy || s.mode === "record" ? "busy" : ""}`;
   let detail = "";
   if (s.latched) detail = "Targets are ignored until you press Resume or a sender sends /resume.";
   else if (s.mode === "approach") detail = "The sender should hold still until this says Following.";
+  else if (s.mode === "clip") detail = "Targets are ignored while a clip plays. Send /clip/stop to stop it.";
+  else if (s.mode === "record") detail = "Freedrive is on. Guide the arm by hand, then Save or Discard.";
   else if (s.mode === "idle") detail = "Send /target messages to move the arm.";
   setText("status-detail", detail);
   $("resume").disabled = !s.latched;
@@ -104,6 +183,7 @@ function render(s) {
   setText("last-stop", s.last_stop_reason || "-");
 
   renderPosition(s);
+  renderClips(s);
 
   const now = performance.now();
   const received = s.messages.received;

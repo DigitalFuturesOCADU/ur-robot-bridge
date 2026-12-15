@@ -36,6 +36,7 @@ def test_page_and_assets_are_served():
             for asset in ("/ui/app.js", "/ui/app.css"):
                 async with s.get(url(r, asset)) as resp:
                     assert resp.status == 200
+                    assert resp.headers["Cache-Control"] == "no-cache"
 
     asyncio.run(go())
 
@@ -73,7 +74,9 @@ def test_control_from_a_student_page_is_refused():
     async def go():
         async with Running() as r, aiohttp.ClientSession() as s:
             headers = {**CONTROL, "Origin": "http://localhost:8000"}
-            for path in ("/api/stop", "/api/resume", "/api/filter", "/api/shutdown"):
+            paths = ("/api/stop", "/api/resume", "/api/filter", "/api/shutdown", "/api/clip/record",
+                     "/api/clip/save", "/api/clip/discard", "/api/clip/pose", "/api/clip/play", "/api/clip/stop")
+            for path in paths:
                 async with s.post(url(r, path), headers=headers, json={}) as resp:
                     assert resp.status == 403
             async with s.post(url(r, "/api/shutdown")) as resp:  # no header
@@ -140,3 +143,35 @@ def test_no_bridge_reports_none():
     from .test_servers import free_port
 
     assert instance.running_status(free_port()) is None
+
+
+def test_clip_buttons_record_save_and_play():
+    async def go():
+        async with Running() as r, aiohttp.ClientSession() as s:
+            async def post(path, body=None):
+                async with s.post(url(r, path), headers=CONTROL, json=body or {}) as resp:
+                    return resp.status, await resp.json()
+
+            status, body = await post("/api/clip/pose", {"name": "home"})
+            assert body == {"ok": True, "status": 'Saved pose "home"'}
+            status, body = await post("/api/clip/pose", {"name": "home"})
+            assert not body["ok"] and "Replace" in body["status"]
+            status, body = await post("/api/clip/record", {"name": "../x", "freedrive": True})
+            assert not body["ok"] and "Names use" in body["status"]
+            status, body = await post("/api/clip/record", {"name": "wave", "freedrive": True})
+            assert body["ok"] and r.bridge.gate.freedrive_on
+            snap = r.bridge.snapshot()
+            assert snap["mode"] == "record" and snap["clips"]["recording"]["name"] == "wave"
+            status, body = await post("/api/clip/discard")
+            assert body == {"ok": True, "status": "Recording discarded"}
+            assert not r.bridge.gate.freedrive_on
+            status, body = await post("/api/clip/play", {"name": "home", "speed": "fast"})
+            assert status == 400
+            status, body = await post("/api/clip/play", {"name": "home", "speed": 0.5})
+            assert body == {"ok": True, "status": 'Getting ready to play "home"'}
+            status, body = await post("/api/clip/stop")
+            assert body["ok"]
+            snap = r.bridge.snapshot()
+            assert [c["name"] for c in snap["clips"]["saved"]] == ["home"]
+
+    asyncio.run(go())

@@ -55,4 +55,7 @@ Take a photo of each item.
 - Servo settings that are smooth on a UR10e.
 - Wrist 3 starting angle. Start each session with wrist 3 near 0°, so turning the tool to the config orientation cannot reach the joint limit.
 - Force thresholds for push, tap, and lean.
+- Freedrive from `ur_rtde`. Set the payload for the Robotiq gripper on the pendant first, or the arm can sag or drift when freedrive starts.
+- The bridge's UR10e model against the arm's calibrated kinematics. The bridge refuses clips if they differ by more than 10 mm at the TCP; expect a few millimetres.
+- Clip playback on the arm at the joint speed and acceleration caps.
 - Clamping risk where the arms sit close to walls or furniture, as part of the risk assessment.

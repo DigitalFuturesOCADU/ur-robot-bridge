@@ -88,13 +88,13 @@ def test_resume_refused_during_protective_stop():
     assert reply.args[0].startswith("Cannot resume")
 
 
-def test_poses_and_clips_are_not_available_yet():
+def test_unknown_poses_and_clips_are_refused_without_motion():
     bridge, driver, clock = make_bridge()
     reply = bridge.handle(Message("/pose", ("home",)))
-    assert "not available" in reply.args[0]
+    assert reply.args[0] == 'Error: No clip or pose named "home". None are saved yet.'
     reply = bridge.handle(Message("/clip/play", ("wave", 0.5)))
-    assert "not available" in reply.args[0]
-    assert driver.setpoints == []
+    assert reply.args[0].startswith('Error: No clip or pose named "wave"')
+    assert driver.setpoints == [] and driver.joint_setpoints == []
 
 
 def test_state_message_reports_normalized_position_and_mode():

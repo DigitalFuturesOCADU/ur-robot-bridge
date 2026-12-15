@@ -2,7 +2,12 @@
 
 Both bind to localhost. OSC comes in on `ports.osc_in` and goes out to
 localhost on `ports.osc_out`. HTTP and WebSocket share `ports.http`, with the
-WebSocket at `/ws` and a JSON snapshot at `/status`.
+WebSocket at `/ws`, a JSON snapshot at `/status`, and the status window at `/`.
+
+The window's buttons use POST requests under `/api/`. Those are accepted only
+from the bridge's own page, or from programs that send no Origin header such
+as `ur-robot-bridge --stop`, and need the `X-Bridge-Control` header, which a
+page on another site cannot add without the bridge's permission.
 
 Any web page in the student's browser can try to open a WebSocket to
 localhost, so WebSocket connections are only accepted from local pages, the
@@ -16,6 +21,9 @@ from __future__ import annotations
 import asyncio
 import errno
 import logging
+from importlib import resources
+from pathlib import Path
+from typing import Callable
 from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
@@ -30,6 +38,8 @@ from .messages import MAX_JSON_BYTES, Message, MessageError, from_json, status_m
 log = logging.getLogger(__name__)
 
 STATE_HZ = 30
+CONTROL_HEADER = "X-Bridge-Control"
+WEB_DIR = Path(str(resources.files("ur_robot_bridge") / "web"))
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 DEFAULT_ORIGINS = {
     "null",  # a page opened from a file
@@ -58,10 +68,22 @@ def host_allowed(host: str | None) -> bool:
     return hostname in LOCAL_HOSTS
 
 
+def control_allowed(origin: str | None, header: str | None, http_port: int) -> bool:
+    """Whether a POST to /api/ may act. Only the bridge's own page, or a program."""
+    if header != "1":
+        return False
+    if origin is None:
+        return True
+    parts = urlsplit(origin)
+    return parts.scheme == "http" and parts.hostname in LOCAL_HOSTS and parts.port == http_port
+
+
 class Servers:
-    def __init__(self, bridge: Bridge, config: Config) -> None:
+    def __init__(self, bridge: Bridge, config: Config, on_exit: Callable[[], None] | None = None) -> None:
+        """on_exit is called when /api/shutdown asks the bridge to quit."""
         self._bridge = bridge
         self._cfg = config
+        self._on_exit = on_exit
         self._clients: set[web.WebSocketResponse] = set()
         self._runner: web.AppRunner | None = None
         self._osc_transport: asyncio.BaseTransport | None = None
@@ -74,8 +96,13 @@ class Servers:
 
         app = web.Application(middlewares=[_check_host])
         app.router.add_get("/", self._index)
+        app.router.add_static("/ui/", WEB_DIR)
         app.router.add_get("/status", self._status)
         app.router.add_get("/ws", self._ws)
+        app.router.add_post("/api/stop", self._api_stop)
+        app.router.add_post("/api/resume", self._api_resume)
+        app.router.add_post("/api/filter", self._api_filter)
+        app.router.add_post("/api/shutdown", self._api_shutdown)
         self._runner = web.AppRunner(app, access_log=None)
         await self._runner.setup()
         try:
@@ -130,16 +157,55 @@ class Servers:
 
     # HTTP and WebSocket
 
-    async def _index(self, request: web.Request) -> web.Response:
-        return web.Response(
-            text="<!doctype html><title>ur-robot-bridge</title>"
-            "<p>ur-robot-bridge is running. WebSocket at <code>/ws</code>, "
-            'state at <a href="/status">/status</a>.</p>',
-            content_type="text/html",
-        )
+    async def _index(self, request: web.Request) -> web.FileResponse:
+        return web.FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-store"})
 
     async def _status(self, request: web.Request) -> web.Response:
-        return web.json_response(self._bridge.snapshot())
+        snap = self._bridge.snapshot()
+        p = self._cfg.ports
+        snap["server"] = {
+            "websocket_clients": len(self._clients),
+            "http": p.http,
+            "osc_in": p.osc_in,
+            "osc_out": p.osc_out,
+            "bind": self._cfg.network.bind,
+        }
+        return web.json_response(snap, headers={"Cache-Control": "no-store"})
+
+    # Control, for the window and the command line
+
+    def _check_control(self, request: web.Request) -> None:
+        if not control_allowed(request.headers.get("Origin"), request.headers.get(CONTROL_HEADER), self._cfg.ports.http):
+            log.warning("Refused control request from origin %s", request.headers.get("Origin"))
+            raise web.HTTPForbidden(text="Control requests come only from the bridge's own window")
+
+    async def _api_stop(self, request: web.Request) -> web.Response:
+        self._check_control(request)
+        self._bridge.stop("Stop button")
+        return web.json_response({"ok": True, "status": "Stopped"})
+
+    async def _api_resume(self, request: web.Request) -> web.Response:
+        self._check_control(request)
+        reply = self._bridge.resume()
+        text = str(reply.args[0])
+        return web.json_response({"ok": text == "Resumed", "status": text})
+
+    async def _api_filter(self, request: web.Request) -> web.Response:
+        self._check_control(request)
+        try:
+            body = await request.json()
+            self._bridge.tune_filter(body["min_cutoff"], body["beta"])
+        except (ValueError, KeyError, TypeError) as e:
+            return web.json_response({"ok": False, "status": f"Filter not changed: {e}"}, status=400)
+        return web.json_response({"ok": True, "status": "Filter changed"})
+
+    async def _api_shutdown(self, request: web.Request) -> web.Response:
+        self._check_control(request)
+        self._bridge.stop("Bridge shutting down")
+        log.info("Shutdown requested")
+        if self._on_exit is not None:
+            asyncio.get_running_loop().call_soon(self._on_exit)
+        return web.json_response({"ok": True, "status": "Shutting down"})
 
     async def _ws(self, request: web.Request) -> web.StreamResponse:
         origin = request.headers.get("Origin")

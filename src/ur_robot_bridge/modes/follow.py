@@ -112,6 +112,10 @@ class FollowMode:
         if self.state is FollowState.APPROACH and dist(setpoint, self._goal) <= self._limits.max_step:
             self.state = FollowState.FOLLOW
 
+    @property
+    def filter(self) -> OneEuro3:
+        return self._filter
+
     def stop(self, reason: str = "Stop requested") -> None:
         """Stop and latch. Targets are ignored until resume()."""
         self._gate.stop(reason, latch=True)

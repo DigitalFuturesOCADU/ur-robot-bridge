@@ -6,7 +6,7 @@ import types
 import pytest
 
 from ur_robot_bridge.driver.base import DriverError
-from ur_robot_bridge.driver.ur import ROBOT_WATCHDOG_HZ, URDriver
+from ur_robot_bridge.driver.ur import URDriver, watchdog_period
 
 
 class StubControl:
@@ -14,10 +14,14 @@ class StubControl:
         self.host = host
         self.calls = []
         self.servo_result = True
+        self.running = True
 
     def setWatchdog(self, hz):
         self.calls.append(("setWatchdog", hz))
         return True
+
+    def isProgramRunning(self):
+        return self.running
 
     def kickWatchdog(self):
         self.calls.append(("kickWatchdog",))
@@ -82,7 +86,19 @@ def driver(monkeypatch):
 
 
 def test_connect_sets_the_robot_side_watchdog(driver):
-    assert ("setWatchdog", ROBOT_WATCHDOG_HZ) in driver._control.calls
+    assert ("setWatchdog", 1.0) in driver._control.calls
+
+
+def test_watchdog_outlasts_the_slowest_stop():
+    assert watchdog_period(0.25, 0.5) == 1.0
+    assert watchdog_period(0.25, 0.1) == 5.0  # a gentler stop needs a longer wait
+    assert watchdog_period(0.1, 1.0) == 1.0
+
+
+def test_no_kicks_once_the_robot_ended_the_script(driver):
+    driver._control.running = False
+    driver.keepalive()
+    assert ("kickWatchdog",) not in driver._control.calls
 
 
 def test_state_maps_rtde_modes(driver):

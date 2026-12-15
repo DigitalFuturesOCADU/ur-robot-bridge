@@ -1,0 +1,142 @@
+"""The status window's page and control endpoints, and --status and --stop."""
+
+import asyncio
+
+import aiohttp
+import pytest
+
+from ur_robot_bridge import instance
+from ur_robot_bridge.servers import CONTROL_HEADER, Servers, control_allowed
+
+from .test_servers import Running
+
+CONTROL = {CONTROL_HEADER: "1"}
+
+
+def url(r, path):
+    return f"http://127.0.0.1:{r.config.ports.http}{path}"
+
+
+def test_control_rules():
+    assert control_allowed(None, "1", 8765)
+    assert control_allowed("http://127.0.0.1:8765", "1", 8765)
+    assert control_allowed("http://localhost:8765", "1", 8765)
+    assert not control_allowed(None, None, 8765)  # header missing
+    assert not control_allowed("http://localhost:8000", "1", 8765)  # a student's page
+    assert not control_allowed("https://editor.p5js.org", "1", 8765)
+    assert not control_allowed("null", "1", 8765)
+
+
+def test_page_and_assets_are_served():
+    async def go():
+        async with Running() as r, aiohttp.ClientSession() as s:
+            async with s.get(url(r, "/")) as resp:
+                assert resp.status == 200
+                assert "Stop" in await resp.text()
+            for asset in ("/ui/app.js", "/ui/app.css"):
+                async with s.get(url(r, asset)) as resp:
+                    assert resp.status == 200
+
+    asyncio.run(go())
+
+
+def test_status_has_what_the_window_shows():
+    async def go():
+        async with Running() as r, aiohttp.ClientSession() as s:
+            async with s.get(url(r, "/status")) as resp:
+                snap = await resp.json()
+        assert snap["status_text"] == "Idle, waiting for targets"
+        assert snap["robot"]["fake"] is True
+        assert snap["workspace"]["max"][2] == pytest.approx(0.65)
+        assert snap["server"]["websocket_clients"] == 0
+        assert set(snap["filter"]) == {"min_cutoff", "beta", "d_cutoff"}
+
+    asyncio.run(go())
+
+
+def test_stop_and_resume_buttons():
+    async def go():
+        async with Running() as r, aiohttp.ClientSession() as s:
+            async with s.post(url(r, "/api/stop"), headers=CONTROL) as resp:
+                assert (await resp.json())["ok"]
+            assert r.bridge.gate.latched
+            assert r.bridge.gate.latch_reason == "Stop button"
+            async with s.post(url(r, "/api/resume"), headers=CONTROL) as resp:
+                body = await resp.json()
+            assert body == {"ok": True, "status": "Resumed"}
+            assert not r.bridge.gate.latched
+
+    asyncio.run(go())
+
+
+def test_control_from_a_student_page_is_refused():
+    async def go():
+        async with Running() as r, aiohttp.ClientSession() as s:
+            headers = {**CONTROL, "Origin": "http://localhost:8000"}
+            for path in ("/api/stop", "/api/resume", "/api/filter", "/api/shutdown"):
+                async with s.post(url(r, path), headers=headers, json={}) as resp:
+                    assert resp.status == 403
+            async with s.post(url(r, "/api/shutdown")) as resp:  # no header
+                assert resp.status == 403
+            assert not r.bridge.gate.latched
+
+    asyncio.run(go())
+
+
+def test_filter_can_be_tuned_within_range():
+    async def go():
+        async with Running() as r, aiohttp.ClientSession() as s:
+            async with s.post(url(r, "/api/filter"), headers=CONTROL, json={"min_cutoff": 2.5, "beta": 0.1}) as resp:
+                assert (await resp.json())["ok"]
+            assert r.bridge.follow.filter.settings[:2] == (2.5, 0.1)
+            for bad in ({"min_cutoff": 0, "beta": 0.1}, {"min_cutoff": 1, "beta": -1}, {"min_cutoff": "x", "beta": 1}, {"beta": 1}):
+                async with s.post(url(r, "/api/filter"), headers=CONTROL, json=bad) as resp:
+                    assert resp.status == 400
+            assert r.bridge.follow.filter.settings[:2] == (2.5, 0.1)
+
+    asyncio.run(go())
+
+
+def test_shutdown_stops_first_then_asks_to_exit():
+    async def go():
+        exited = asyncio.Event()
+        async with Running() as r, aiohttp.ClientSession() as s:
+            await r.servers.stop()
+            r.servers = Servers(r.bridge, r.config, on_exit=exited.set)
+            await r.servers.start()
+            async with s.post(url(r, "/api/shutdown"), headers=CONTROL) as resp:
+                assert (await resp.json())["ok"]
+            await asyncio.wait_for(exited.wait(), 2)
+            assert r.bridge.gate.latched
+            assert r.bridge.gate.latch_reason == "Bridge shutting down"
+
+    asyncio.run(go())
+
+
+def test_command_line_status_and_stop_find_the_running_bridge():
+    async def go():
+        exited = asyncio.Event()
+        async with Running() as r:
+            await r.servers.stop()
+
+            def on_exit():
+                exited.set()
+                asyncio.get_running_loop().create_task(r.servers.stop())
+
+            r.servers = Servers(r.bridge, r.config, on_exit=on_exit)
+            await r.servers.start()
+            port = r.config.ports.http
+            status = await asyncio.to_thread(instance.running_status, port)
+            assert status is not None
+            assert "Bridge running for arm-a (fake robot)" in instance.describe(status)
+            assert await asyncio.to_thread(instance.request_shutdown, port, 5.0)
+            assert exited.is_set()
+            assert await asyncio.to_thread(instance.running_status, port) is None
+
+    asyncio.run(go())
+
+
+def test_no_bridge_reports_none():
+    from .test_servers import free_port
+
+    assert instance.running_status(free_port()) is None

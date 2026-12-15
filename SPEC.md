@@ -42,6 +42,7 @@ Modules, roughly:
 | `driver/ur.py` | The only module that imports `ur_rtde` |
 | `driver/fake.py` | In-memory robot for tests and offline UI work |
 | `web/` | Status window HTML, CSS, JS |
+| `instance.py` | Find a running bridge, for the single-instance check, `--status` and `--stop` |
 | `scripts/ursim.py` | Start, stop, and home URSim in Docker for development |
 
 The driver is kept separate because it is good structure and makes the fake driver possible. It is not a plugin system for other robots.
@@ -51,7 +52,7 @@ The driver is kept separate because it is good structure and makes the fake driv
 - `ur_rtde` `RTDEControlInterface` for motion, `RTDEReceiveInterface` for state. A robot accepts only one control client at a time, which the bridge owns.
 - **Follow mode** streams filtered targets with `servoL` (or `servoJ` after IK) at a fixed loop rate. Starting values from the `ur_rtde` examples are a 500 Hz loop, `dt` 0.002, lookahead 0.1 s, gain 300. Community reports put workable ranges at lookahead 0.03 to 0.2 s and gain 100 to 2000. PolyScope 5.26 lowered the minimum lookahead to 0.01 s. The bridge runs at 250 Hz, `dt` 0.004, lookahead 0.1 s, gain 300. In URSim under emulation on an M-series Mac, a 25 s circle at up to 0.16 m/s had 19 late ticks in about 9,000 and no rejected setpoints. **(to test)** on a UR10e at course speeds.
 - **Decided: `servoL` through `ur_rtde`.** `ur_rtde`'s control interface already runs a URScript program on the robot that reads each target from RTDE input registers and servos toward it, so a custom robot-side script would repeat that work. What a custom script would add is a robot-side stop when the laptop goes quiet, and `ur_rtde` has that too (see below).
-- **Robot-side watchdog.** On connect the bridge calls `setWatchdog(10 Hz)`. Every servo period sends either a `servoL` or a `kickWatchdog`. If the robot hears nothing for 100 ms, because the bridge froze or was killed, the controller ends the control script with a protective stop (C207A0) and the arm stops. Without it, a killed bridge left the arm holding position with the control script still running. A protective stop then needs clearing on the pendant, which is intended: a bridge that died mid-motion needs a person to look.
+- **Robot-side watchdog.** On connect the bridge calls `setWatchdog`. Every servo period sends either a `servoL` or a `kickWatchdog`. If the robot hears nothing for the watchdog period, because the bridge froze or was killed, the controller ends the control script with a protective stop (C207A0) and the arm stops. Kicks do not count while `servoStop` brakes, so the period must outlast the slowest stop. It is `max(1 s, 2 × max_speed / max_accel)`, 1 s with the defaults. A 100 ms period made every press of Stop at speed end in a protective stop. Without it, a killed bridge left the arm holding position with the control script still running. A protective stop then needs clearing on the pendant, which is intended: a bridge that died mid-motion needs a person to look.
 - **Before driving, the bridge checks the robot is ready.** It reads robot and safety mode first and names the problem: emergency stop, protective stop, or brakes not released.
 - **`ur_rtde` is not thread-safe.** Every driver call goes through the bridge's one lock. A test that called the driver from a second thread while the servo loop ran hung inside `ur_rtde`.
 - **Clip recording** uses `teachMode()` (freedrive) and samples `getActualQ()` and `getActualTCPPose()` at a fixed rate into a clip file.
@@ -126,10 +127,14 @@ Any web page open in the student's browser can try to reach localhost. WebSocket
 Lessons from PrimusV3, where a Python server and separate browser windows had separate lifetimes and needed heartbeats, browser profiles, idle-quit rules, and orphan recovery to stay in step.
 
 - The window is a pywebview window inside the bridge process. Closing it stops motion, disconnects from the robot, and exits. No heartbeats.
-- One bridge per laptop. If the port is already held, show a clear message saying another bridge is running and how to stop it. Never exit silently.
-- `--status` and `--stop` command-line options as a safety net.
+- Every way out runs the same shutdown: stop the arm, stop the servers, end the robot program, disconnect. That covers the close button, Quit (Cmd+Q), Ctrl+C in the terminal, and `--stop`. All four were checked against URSim while the arm was following. On macOS, pywebview hands Ctrl+C to PyObjC, which ends the process without cleanup, so the bridge replaces that handler. **(to test)** on Windows.
+- One bridge per laptop. Before connecting to the robot, the bridge asks the HTTP port whether a bridge is there, so a second bridge never takes the first one's control connection. It then names the problem and how to fix it: another bridge (close its window or run `--stop`), or a port held by another program. With a window, startup errors appear in a small window as well as the terminal, and the exit code is 1.
+- `--status` prints what a running bridge is doing. `--stop` stops the arm and quits it. `--no-window` runs without a window, for the build smoke test and for terminals.
 - Student sketches in their own browser connect over WebSocket but never control the bridge's lifetime.
-- The window shows: target (sim or robot) and address, connection state, robot mode and safety status, safety checksum if readable, live position, incoming message rate, clamping, and a large Stop button.
+- The window is a page served by the bridge at `/`, polling `/status` ten times a second. It shows the target (sim or robot) and address, connection state, robot mode and safety status, the status line, live position on a top view of the box with a height bar, incoming message rate, WebSocket senders, clamping and rejection counts, the servo loop, config warnings, and a large Stop button. Space or Escape also press Stop. Resume is enabled only while stopped.
+- The filter can be tuned from the window while running. Changes are not saved. The window shows the `[filter]` lines to paste into the config.
+- The window's buttons use POST requests under `/api/`. Only the bridge's own page, or programs that send no Origin header, may use them, and each request needs an `X-Bridge-Control` header. A page on another site, or a student's page on another localhost port, cannot stop, resume, retune or quit the bridge. Senders use `/stop` and `/resume` messages instead.
+- The safety checksum is not available over RTDE, so the window does not show it. Check it on the pendant.
 
 ## 7. Config file
 

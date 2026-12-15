@@ -105,6 +105,18 @@ class Bridge:
         with self._lock:
             return self._resume()
 
+    def tune_filter(self, min_cutoff: float, beta: float) -> None:
+        """Change the target filter while running. Not saved to the config.
+
+        The filter only smooths targets. Every setpoint still passes the limits.
+        """
+        for name, value, lo, hi in (("min_cutoff", min_cutoff, *FILTER_RANGES["min_cutoff"]), ("beta", beta, *FILTER_RANGES["beta"])):
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not lo <= value <= hi:
+                raise ValueError(f"{name} must be a number from {lo} to {hi}")
+        with self._lock:
+            self.follow.filter.tune(float(min_cutoff), float(beta))
+        log.info("Filter set to min_cutoff %.3g, beta %.3g", min_cutoff, beta)
+
     def _resume(self) -> Message:
         try:
             self.follow.resume()
@@ -145,12 +157,15 @@ class Bridge:
                     "name": self.config.robot.name,
                     "target": self.config.robot.target,
                     "address": self.config.robot.address,
+                    "fake": self._driver.__class__.__name__ == "FakeDriver",
                     "connected": robot.connected,
                     "robot_mode": robot.robot_mode,
                     "safety_status": robot.safety_status,
                 },
                 "mode": self.mode,
+                "status_text": self._status_text(),
                 "busy": self.follow.state is FollowState.APPROACH,
+                "workspace": {"min": list(self.config.limits.box_min), "max": list(self.config.limits.box_max)},
                 "position": position,
                 "normalized": normalized,
                 "latched": self.gate.latched,
@@ -170,8 +185,14 @@ class Bridge:
                     "late_ticks": loop.late_ticks if loop else 0,
                     "running": bool(loop and loop.is_alive()),
                 },
+                "filter": dict(zip(("min_cutoff", "beta", "d_cutoff"), self.follow.filter.settings)),
                 "warnings": list(self.config.warnings),
             }
+
+    def _status_text(self) -> str:
+        if self.gate.latched:
+            return f"Stopped: {self.gate.latch_reason}"
+        return _MODE_TEXT.get(self.mode, self.mode)
 
     @property
     def mode(self) -> str:
@@ -252,6 +273,9 @@ class _StatusTracker:
         self.last_sent[key] = now
         return [text]
 
+
+# Ranges the window's sliders offer. Wider values are still allowed in the config.
+FILTER_RANGES = {"min_cutoff": (0.05, 10.0), "beta": (0.0, 10.0)}
 
 _MODE_TEXT = {
     "idle": "Idle, waiting for targets",

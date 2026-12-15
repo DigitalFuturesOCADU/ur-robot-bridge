@@ -118,3 +118,23 @@ def test_no_targets_pauses_the_arm(bridge, config):
     assert bridge.mode == "idle"
     assert "No targets" in bridge.gate.last_stop_reason
     assert not bridge.gate.latched
+
+
+def test_stop_while_moving_fast_leaves_no_protective_stop(bridge):
+    # Regression: a robot-side watchdog shorter than the stop tripped a
+    # protective stop (C207A0) whenever Stop was pressed at speed.
+    start = bridge.gate.workspace.to_normalized(_pose(bridge)[:3])
+    _hold(bridge, start, 0.3)
+    w = bridge.gate.workspace
+    x_span = w.max[0] - w.min[0]
+    t0 = time.monotonic()
+    while (el := time.monotonic() - t0) < 1.5:  # targets moving at 0.2 m/s along x
+        nx = start[0] - 0.2 * el / x_span
+        _target(bridge, max(0.0, nx), start[1], start[2])
+        time.sleep(1 / 60)
+    bridge.stop("Test stop at speed")
+    time.sleep(2.0)
+    with bridge._lock:
+        state = bridge.gate._driver.state()
+    assert state.connected and not state.protective_stop, state
+    assert bridge.resume().args[0] == "Resumed"

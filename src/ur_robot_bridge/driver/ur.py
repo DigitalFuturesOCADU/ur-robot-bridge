@@ -44,15 +44,22 @@ SAFETY_MODES = {
 }
 
 
-# If the robot hears nothing from the bridge for this long, it ends the control
-# script, which stops the arm. Covers a frozen or killed bridge process.
-ROBOT_WATCHDOG_HZ = 10.0
+def watchdog_period(max_speed: float, max_accel: float) -> float:
+    """How long the robot waits without hearing from the bridge before it ends
+    the control script, which stops the arm. Covers a frozen or killed bridge.
+
+    The bridge's own messages do not reach the robot while servoStop brakes, so
+    the period must be longer than the slowest stop, max_speed / max_accel.
+    URSim showed a 0.5 s stop tripping a 0.5 s watchdog and passing a 1 s one.
+    """
+    return max(1.0, 2.0 * max_speed / max_accel)
 
 
 class URDriver:
-    def __init__(self, host: str, frequency: float = 500.0) -> None:
+    def __init__(self, host: str, frequency: float = 500.0, watchdog_s: float = 1.0) -> None:
         self.host = host
         self.frequency = frequency
+        self.watchdog_s = watchdog_s
         self._control = None
         self._receive = None
         self._sent_this_period = False
@@ -80,7 +87,7 @@ class URDriver:
             raise DriverError(problem)
         try:
             self._control = rtde_control.RTDEControlInterface(self.host, self.frequency)
-            if not self._control.setWatchdog(ROBOT_WATCHDOG_HZ):
+            if not self._control.setWatchdog(1.0 / self.watchdog_s):
                 raise RuntimeError("the robot refused the communication watchdog")
         except RuntimeError as e:
             self.disconnect()
@@ -178,6 +185,8 @@ class URDriver:
         if self._control is None:
             return
         try:
+            if not self._control.isProgramRunning():
+                return  # stopped by the robot. Nothing to keep alive
             self._control.kickWatchdog()
         except Exception as e:
             log.debug("kickWatchdog failed: %s", e)

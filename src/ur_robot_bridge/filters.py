@@ -54,6 +54,17 @@ class OneEuro3:
     def __init__(self, min_cutoff: float, beta: float, d_cutoff: float) -> None:
         self._axes = [OneEuro(min_cutoff, beta, d_cutoff) for _ in range(3)]
 
+    @property
+    def settings(self) -> tuple[float, float, float]:
+        a = self._axes[0]
+        return (a.min_cutoff, a.beta, a.d_cutoff)
+
+    def tune(self, min_cutoff: float, beta: float) -> None:
+        """Change the filter while it runs. Its state is kept, so there is no jump."""
+        for f in self._axes:
+            f.min_cutoff = min_cutoff
+            f.beta = beta
+
     def reset(self) -> None:
         for f in self._axes:
             f.reset()

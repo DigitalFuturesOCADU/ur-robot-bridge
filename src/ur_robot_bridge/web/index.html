@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ur-robot-bridge</title>
+  <link rel="stylesheet" href="/ui/app.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1 id="arm-name">ur-robot-bridge</h1>
+      <p id="target" class="muted">Starting</p>
+    </div>
+    <p id="link" class="pill">Connecting</p>
+  </header>
+
+  <section class="state" aria-live="polite">
+    <p id="status-text" class="status-text">Waiting for the bridge</p>
+    <p id="status-detail" class="muted"></p>
+  </section>
+
+  <section class="controls">
+    <button id="stop" class="stop" type="button">Stop <span class="key">Space</span></button>
+    <button id="resume" class="resume" type="button">Resume</button>
+    <p id="control-reply" class="muted" aria-live="polite"></p>
+  </section>
+
+  <main class="grid">
+    <section class="card">
+      <h2>Robot</h2>
+      <dl>
+        <dt>Connection</dt><dd id="connected">-</dd>
+        <dt>Robot mode</dt><dd id="robot-mode">-</dd>
+        <dt>Safety status</dt><dd id="safety-status">-</dd>
+        <dt>Stops this session</dt><dd id="stop-count">0</dd>
+        <dt>Last stop</dt><dd id="last-stop">-</dd>
+      </dl>
+    </section>
+
+    <section class="card">
+      <h2>Tool position</h2>
+      <div class="map">
+        <svg id="map" viewBox="0 0 200 160" role="img" aria-label="Tool position in the workspace box, seen from above">
+          <rect id="map-box" x="20" y="20" width="160" height="100" class="box"/>
+          <text x="100" y="152" class="axis">x</text>
+          <text x="6" y="74" class="axis">y</text>
+          <text id="map-base" x="100" y="12" class="axis">robot base this way</text>
+          <circle id="map-dot" cx="100" cy="70" r="6" class="dot" visibility="hidden"/>
+        </svg>
+        <div class="zbar" aria-label="Height in the box">
+          <div id="z-fill" class="zfill"></div>
+          <span class="zlabel">z</span>
+        </div>
+      </div>
+      <p id="position" class="mono">x - y - z -</p>
+      <p id="normalized" class="mono muted">normalized -</p>
+    </section>
+
+    <section class="card">
+      <h2>Messages</h2>
+      <dl>
+        <dt>Incoming rate</dt><dd id="rate">0 /s</dd>
+        <dt>WebSocket senders</dt><dd id="clients">0</dd>
+        <dt>Accepted targets</dt><dd id="accepted">0</dd>
+        <dt>Clamped to the box</dt><dd id="clamped">0</dd>
+        <dt>Rejected jumps</dt><dd id="rejected">0</dd>
+        <dt>Ignored</dt><dd id="ignored">0</dd>
+        <dt>Errors</dt><dd id="errors">0</dd>
+      </dl>
+      <p id="reject-reason" class="muted"></p>
+    </section>
+
+    <section class="card">
+      <h2>Filter</h2>
+      <label for="min-cutoff">Smoothing when slow <span id="min-cutoff-value" class="mono"></span></label>
+      <input id="min-cutoff" type="range" min="0" max="1000" step="1">
+      <p class="hint">Lower is smoother, higher follows more closely.</p>
+      <label for="beta">Speed response <span id="beta-value" class="mono"></span></label>
+      <input id="beta" type="range" min="0" max="1000" step="1">
+      <p class="hint">Higher lets fast moves through with less lag.</p>
+      <p class="hint">Changes last until the bridge closes. To keep them, copy this into the config:</p>
+      <pre id="filter-toml" class="mono"></pre>
+    </section>
+
+    <section class="card">
+      <h2>Connections</h2>
+      <dl>
+        <dt>WebSocket</dt><dd id="ws-url" class="mono">-</dd>
+        <dt>OSC in</dt><dd id="osc-in" class="mono">-</dd>
+        <dt>OSC out</dt><dd id="osc-out" class="mono">-</dd>
+        <dt>Servo loop</dt><dd id="servo">-</dd>
+      </dl>
+      <ul id="warnings" class="warnings"></ul>
+    </section>
+  </main>
+
+  <footer class="muted">
+    The bridge limits where and how fast the arm moves. It is not a safety system. Keep the emergency stop within reach.
+    Closing this window stops the arm and quits the bridge.
+  </footer>
+
+  <script src="/ui/app.js"></script>
+</body>
+</html>

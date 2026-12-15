@@ -4,7 +4,7 @@ A desktop app that lets creative coding tools drive a Universal Robots e-Series 
 
 It is being built for the Human-Robot Collaboration course in the Digital Futures program at OCAD University, and is meant to be useful beyond it.
 
-> **Status:** early development. Milestones 1 to 3 are in place: limits, watchdog, follow mode, OSC and WebSocket messages, and the UR driver, tested against a fake driver and URSim. It has not driven a real arm yet. See [SPEC.md](SPEC.md).
+> **Status:** early development. Milestones 1 to 4 are in place: limits, watchdog, follow mode, OSC and WebSocket messages, the UR driver, and the status window, tested against a fake driver and URSim. It has not driven a real arm yet. See [SPEC.md](SPEC.md).
 
 > **Not affiliated with Universal Robots.** This is an independent open-source project. It is not made, endorsed, or supported by Universal Robots A/S. "Universal Robots", "UR", and "PolyScope" are their trademarks.
 
@@ -45,7 +45,17 @@ Run the bridge against the fake robot:
 uv run ur-robot-bridge --config config/arm-a.example.toml --fake
 ```
 
-Then try the p5.js sender in [examples/p5js/follow-mouse](examples/p5js/follow-mouse).
+The status window opens. Closing it stops the arm and quits the bridge. Then try the p5.js sender in [examples/p5js/follow-mouse](examples/p5js/follow-mouse).
+
+Other options:
+
+```bash
+uv run ur-robot-bridge --status      # is a bridge running, and what is it doing?
+uv run ur-robot-bridge --stop        # stop the arm and quit the running bridge
+uv run ur-robot-bridge --config config/arm-a.example.toml --fake --no-window   # no window, Ctrl+C to quit
+```
+
+Only one bridge runs per laptop. A second one explains why it will not start.
 
 ### URSim
 

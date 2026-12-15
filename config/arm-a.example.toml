@@ -20,12 +20,14 @@ orientation = [3.1416, 0.0, 0.0]
 [limits]
 table_z = 0.052           # top of the work surface, see 3dfiles/drawings/WORKSURFACE.md
 box_min = [-0.4, -0.9, 0.15]
-box_max = [0.4, -0.4, 0.8]
+box_max = [0.4, -0.4, 0.65]
 max_speed = 0.25          # m/s
 max_accel = 0.5           # m/s^2
 approach_speed = 0.05     # m/s, slow move to a far first target
 max_step = 0.05           # m, larger jumps while following are rejected
 watchdog_ms = 250
+max_angular_speed = 0.3  # rad/s, how fast the tool may turn toward the fixed orientation
+max_angular_accel = 1.0  # rad/s^2
 
 [filter]
 min_cutoff = 1.0

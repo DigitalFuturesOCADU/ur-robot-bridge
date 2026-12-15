@@ -8,6 +8,7 @@ license = "MIT"
 dependencies = [
     "aiohttp>=3.10,<4",
     "python-osc>=1.9,<2",
+    "ur-rtde>=1.6,<1.7",
 ]
 
 [project.scripts]
@@ -25,6 +26,8 @@ packages = ["src/ur_robot_bridge"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# URSim and hardware tests run only when asked for: `uv run pytest -m ursim`.
+addopts = "-m 'not ursim and not hardware'"
 markers = [
     "ursim: needs URSim running in Docker",
     "hardware: needs a check on a real arm",

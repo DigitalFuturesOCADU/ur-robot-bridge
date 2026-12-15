@@ -13,7 +13,8 @@ from enum import Enum
 
 from ..config import Config
 from ..filters import OneEuro3
-from ..limits import Limiter, MotionGate, MotionProfile, MotionRefused, TargetCheck, Verdict
+from ..limits import Limiter, MotionGate, MotionProfile, MotionRefused, OrientationProfile, TargetCheck, Verdict
+from ..rotation import quat_from_rotvec
 from ..vec import Vec3, dist
 from ..watchdog import Watchdog
 
@@ -40,6 +41,8 @@ class FollowMode:
         self._limiter = Limiter(config.limits)
         self._filter = OneEuro3(config.filter.min_cutoff, config.filter.beta, config.filter.d_cutoff)
         self._profile = MotionProfile(config.limits.max_accel)
+        self._turn = OrientationProfile(config.limits.max_angular_accel)
+        self._orientation_goal = quat_from_rotvec(config.tool.orientation)
         self._watchdog = Watchdog(config.limits.watchdog_s)
         self.state = FollowState.IDLE
         self.stats = FollowStats()
@@ -76,7 +79,8 @@ class FollowMode:
                 self._to_idle()
                 self.stats.ignored += 1
                 return TargetCheck(Verdict.IGNORED, reason=str(e))
-            self._profile.reset(start)
+            self._profile.reset(start[0])
+            self._turn.reset(start[1])
             self._filter.reset()
             self.state = FollowState.FOLLOW if check.verdict is Verdict.FOLLOW else FollowState.APPROACH
 
@@ -99,8 +103,9 @@ class FollowMode:
             return
         speed = self._limits.approach_speed if self.state is FollowState.APPROACH else self._limits.max_speed
         setpoint = self._profile.step(self._goal, speed, self._gate.dt)
+        orientation = self._turn.step(self._orientation_goal, self._limits.max_angular_speed, self._gate.dt)
         try:
-            self._gate.servo_to(setpoint)
+            self._gate.servo_to(setpoint, orientation)
         except MotionRefused:
             self._to_idle()
             return

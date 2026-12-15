@@ -19,6 +19,7 @@ class FakeDriver:
         self._connected = False
         self._protective_stop = False
         self.calls: list[str] = []
+        self.keepalives = 0
         self.setpoints: list[Pose6] = []
 
     # Driver interface
@@ -64,6 +65,9 @@ class FakeDriver:
 
     def stop_script(self) -> None:
         self.calls.append("stop_script")
+
+    def keepalive(self) -> None:
+        self.keepalives += 1
 
     # Test controls
 

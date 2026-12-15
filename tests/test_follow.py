@@ -56,7 +56,7 @@ def test_near_target_is_followed_and_reached():
 
 def test_far_first_target_approaches_slowly_then_follows():
     rig = Rig()
-    goal = (0.3, -0.5, 0.7)
+    goal = (0.3, -0.5, 0.6)
     assert rig.target(goal).verdict is Verdict.APPROACH
     assert rig.follow.state is FollowState.APPROACH
     rig.run(1.0, target=goal)
@@ -80,18 +80,18 @@ def test_setpoints_never_exceed_the_caps():
 def test_far_jump_is_rejected_and_does_not_feed_the_watchdog():
     rig = Rig()
     rig.run(0.5, target=START)
-    check = rig.target((0.3, -0.5, 0.7))
+    check = rig.target((0.3, -0.5, 0.6))
     assert check.verdict is Verdict.REJECT
     assert rig.follow.stats.rejected == 1
     # The sender stays at the far point. Every target is rejected until the
     # watchdog stops the arm, and the next one starts a slow approach.
-    rig.run(0.3, target=(0.3, -0.5, 0.7))
+    rig.run(0.3, target=(0.3, -0.5, 0.6))
     assert rig.gate.stop_count == 1
     assert rig.gate.last_stop_reason.startswith("No targets")
     assert not rig.gate.latched
     assert rig.follow.state is FollowState.APPROACH
     n = len(rig.driver.setpoints)
-    rig.run(1.0, target=(0.3, -0.5, 0.7))
+    rig.run(1.0, target=(0.3, -0.5, 0.6))
     pts = [p[:3] for p in rig.driver.setpoints[n:]]
     fastest = max(dist(a, b) for a, b in zip(pts, pts[1:])) / rig.dt
     assert fastest <= rig.config.limits.approach_speed * (1 + 1e-9)
@@ -167,3 +167,22 @@ def test_tighter_step_limit_is_used():
     rig = Rig(limits={"max_step": 0.01})
     rig.run(0.5, target=START)
     assert rig.target((0.02, -0.65, 0.4)).verdict is Verdict.REJECT
+
+
+def test_tool_turns_slowly_to_the_configured_orientation():
+    import math
+
+    from ur_robot_bridge.rotation import angle_between, quat_from_rotvec
+
+    rig = Rig()
+    # URSim starts with the tool down but turned half a turn about its axis.
+    rig.driver.move_by_hand((*START, 0.0, math.pi, 0.0))
+    rig.run(1.0, target=START)
+    assert not rig.gate.latched
+    quats = [quat_from_rotvec(p[3:]) for p in rig.driver.setpoints]
+    fastest = max(angle_between(a, b) for a, b in zip(quats, quats[1:])) / rig.dt
+    assert fastest <= rig.config.limits.max_angular_speed * (1 + 1e-6)
+    rig.run(14.0, target=START)
+    goal = quat_from_rotvec(rig.config.tool.orientation)
+    assert angle_between(quat_from_rotvec(rig.driver.tcp_pose()[3:]), goal) < 1e-3
+    assert not rig.gate.latched

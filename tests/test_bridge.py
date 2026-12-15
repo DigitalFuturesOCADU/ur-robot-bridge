@@ -18,7 +18,7 @@ class Clock:
 
 def make_bridge(**sections):
     config = make_config(**sections)
-    driver = FakeDriver(pose=(0.0, -0.65, 0.475, 3.1416, 0.0, 0.0))
+    driver = FakeDriver(pose=(0.0, -0.65, 0.4, 3.1416, 0.0, 0.0))
     clock = Clock()
     bridge = Bridge(config, driver, clock=clock)
     bridge.start(run_loop=False)
@@ -41,7 +41,7 @@ def test_target_message_moves_the_arm_inside_the_box():
     bridge, driver, clock = make_bridge()
     run(bridge, clock, 2.0, target=(0.55, 0.5, 0.5))
     # 0.55 of the way across an x range of -0.4 to 0.4 is 0.04 m.
-    assert dist(driver.tcp_pose()[:3], (0.04, -0.65, 0.475)) < 1e-4
+    assert dist(driver.tcp_pose()[:3], (0.04, -0.65, 0.4)) < 1e-4
     box = bridge.gate.workspace
     assert all(box.contains(p[:3], tol=1e-9) for p in driver.setpoints)
 
@@ -146,7 +146,7 @@ def test_servo_loop_error_stops_and_latches():
 
 def test_real_servo_loop_runs_and_stops():
     config = make_config()
-    driver = FakeDriver(pose=(0.0, -0.65, 0.475, 3.1416, 0.0, 0.0))
+    driver = FakeDriver(pose=(0.0, -0.65, 0.4, 3.1416, 0.0, 0.0))
     bridge = Bridge(config, driver)
     bridge.start()
     try:
@@ -154,3 +154,16 @@ def test_real_servo_loop_runs_and_stops():
     finally:
         bridge.shutdown()
     assert not bridge.snapshot()["servo"]["running"]
+
+
+def test_every_tick_sends_a_keepalive_even_when_idle(config):
+    from ur_robot_bridge.bridge import Bridge
+    from ur_robot_bridge.driver.fake import FakeDriver
+
+    driver = FakeDriver(tcp_offset=config.tool.tcp_offset)
+    bridge = Bridge(config, driver)
+    bridge.start(run_loop=False)
+    for _ in range(5):
+        bridge.tick()
+    assert driver.keepalives == 5
+    assert not driver.setpoints

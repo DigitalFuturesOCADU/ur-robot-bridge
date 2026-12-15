@@ -4,7 +4,7 @@ A desktop app that lets creative coding tools drive a Universal Robots e-Series 
 
 It is being built for the Human-Robot Collaboration course in the Digital Futures program at OCAD University, and is meant to be useful beyond it.
 
-> **Status:** early development. Milestones 1 and 2 are in place: limits, watchdog, follow mode, and OSC and WebSocket messages, all against a fake driver. Nothing talks to a robot or a simulator yet. See [SPEC.md](SPEC.md).
+> **Status:** early development. Milestones 1 to 3 are in place: limits, watchdog, follow mode, OSC and WebSocket messages, and the UR driver, tested against a fake driver and URSim. It has not driven a real arm yet. See [SPEC.md](SPEC.md).
 
 > **Not affiliated with Universal Robots.** This is an independent open-source project. It is not made, endorsed, or supported by Universal Robots A/S. "Universal Robots", "UR", and "PolyScope" are their trademarks.
 
@@ -46,6 +46,24 @@ uv run ur-robot-bridge --config config/arm-a.example.toml --fake
 ```
 
 Then try the p5.js sender in [examples/p5js/follow-mouse](examples/p5js/follow-mouse).
+
+### URSim
+
+The bridge can drive URSim, Universal Robots' simulator, in Docker. Install Docker Desktop, then:
+
+```bash
+uv run python scripts/ursim.py up
+```
+
+The first start copies URSim's default programs into `ursim/`, which is not committed. Open the pendant at http://localhost:6080/vnc.html, confirm the safety configuration once, and set the TCP to match the config (Installation > General > TCP, Z = 194 mm). Save the installation. Both are kept between runs.
+
+```bash
+uv run python scripts/ursim.py home     # move the tool into the box
+uv run ur-robot-bridge --config config/arm-a.example.toml
+uv run pytest -m ursim                  # integration tests, these move the simulated arm
+```
+
+`scripts/ursim.py` also has `status`, `unstop` (clear a protective stop) and `down`.
 
 ## Licence
 

@@ -11,3 +11,6 @@ dist/
 
 # Lab CAD and meshes, kept out of git for now (size, Robotiq licence unchecked)
 3dfiles/
+
+# URSim working files: programs, installation and third-party URCaps (licensed, not ours to commit)
+ursim/

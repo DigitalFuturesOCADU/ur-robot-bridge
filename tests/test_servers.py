@@ -39,7 +39,7 @@ class Running:
 
     def __init__(self, **extra):
         self.config = make_config_with_free_ports(**extra)
-        self.driver = FakeDriver(pose=(0.0, -0.65, 0.475, 3.1416, 0.0, 0.0))
+        self.driver = FakeDriver(pose=(0.0, -0.65, 0.4, 3.1416, 0.0, 0.0))
         self.bridge = Bridge(self.config, self.driver)
         self.servers = Servers(self.bridge, self.config)
 

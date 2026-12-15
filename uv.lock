@@ -245,6 +245,7 @@ source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
     { name = "python-osc" },
+    { name = "ur-rtde" },
 ]
 
 [package.dev-dependencies]
@@ -256,10 +257,23 @@ dev = [
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.10,<4" },
     { name = "python-osc", specifier = ">=1.9,<2" },
+    { name = "ur-rtde", specifier = ">=1.6,<1.7" },
 ]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8" }]
+
+[[package]]
+name = "ur-rtde"
+version = "1.6.6"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d5/f2/0f7d654501ec64d3e93f7920425c4a078c7259aeec2abb9e2f3615cfd4c6/ur_rtde-1.6.6.tar.gz", hash = "sha256:60e3ccfd0fc5874a0d59be6174de98307614758e19f1451a4d5ae21db080f0f1", size = 15623097, upload-time = "2026-11-20T10:39:42.497Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f6/8c/13ac15d79c2279a91cad9b329244ae49d94c6758dcef953214e53bb01dca/ur_rtde-1.6.6-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:72db569d75b8b567d37819cdf9c47b708601f8015eed326f8085ceacf2b1916d", size = 1996006, upload-time = "2026-11-24T07:55:29.138Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/3a/958799bb2cbcc92a0a4f52cf9379bbb20c58625034305bc9d61d9bccb9b0/ur_rtde-1.6.6-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:ba421138219dadca93f001a6de14e75b54a2ed23544345959596b73a168ac555", size = 2346317, upload-time = "2026-11-20T10:39:28.675Z" },
+    { url = "https://files.pythonhosted.org/packages/05/6a/fbcaec3edf99d53d5dbf2aae7a3da7a574019aae0ceedd67246325a29361/ur_rtde-1.6.6-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:89ed1c45e37e28748cf737538f57a3deafc3a1b0ae41cd57fa19f92857a321a5", size = 3862161, upload-time = "2026-11-24T07:55:31.862Z" },
+    { url = "https://files.pythonhosted.org/packages/88/10/66030e964efd941d69733ee59cc8e4068db5b7d90bd516552899ac60acb8/ur_rtde-1.6.6-cp312-cp312-win_amd64.whl", hash = "sha256:5e9ee4de98afb7694248c227765acaa0e67b0b1f305555ecffa7643e9585fbf6", size = 2189701, upload-time = "2026-11-24T07:55:33.982Z" },
+]
 
 [[package]]
 name = "yarl"

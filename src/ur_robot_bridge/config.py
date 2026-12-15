@@ -23,6 +23,8 @@ COURSE_DEFAULTS = {
     "approach_speed": 0.05,
     "max_step": 0.05,
     "watchdog_ms": 250,
+    "max_angular_speed": 0.3,
+    "max_angular_accel": 1.0,
 }
 
 # Below this clearance between the box floor and the table top, warn.
@@ -64,6 +66,8 @@ class LimitsConfig:
     approach_speed: float = COURSE_DEFAULTS["approach_speed"]
     max_step: float = COURSE_DEFAULTS["max_step"]
     watchdog_ms: int = COURSE_DEFAULTS["watchdog_ms"]
+    max_angular_speed: float = COURSE_DEFAULTS["max_angular_speed"]  # rad/s, tool orientation
+    max_angular_accel: float = COURSE_DEFAULTS["max_angular_accel"]  # rad/s^2
 
     @property
     def watchdog_s(self) -> float:

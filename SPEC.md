@@ -33,6 +33,7 @@ Modules, roughly:
 | `servers.py` | OSC server and client, HTTP and WebSocket server, state publishing |
 | `bridge.py` | Ties driver, motion gate, and modes together. Servo loop thread |
 | `limits.py` | Workspace box, speed and acceleration caps, step limit, normalized-to-metres conversion |
+| `rotation.py` | Axis-angle and quaternion helpers for turning the tool |
 | `filters.py` | Target smoothing (One Euro filter or similar) |
 | `watchdog.py` | Stop motion when targets stop arriving |
 | `modes/follow.py` | Target following |
@@ -41,14 +42,18 @@ Modules, roughly:
 | `driver/ur.py` | The only module that imports `ur_rtde` |
 | `driver/fake.py` | In-memory robot for tests and offline UI work |
 | `web/` | Status window HTML, CSS, JS |
+| `scripts/ursim.py` | Start, stop, and home URSim in Docker for development |
 
 The driver is kept separate because it is good structure and makes the fake driver possible. It is not a plugin system for other robots.
 
 ## 3. Driver and motion
 
 - `ur_rtde` `RTDEControlInterface` for motion, `RTDEReceiveInterface` for state. A robot accepts only one control client at a time, which the bridge owns.
-- **Follow mode** streams filtered targets with `servoL` (or `servoJ` after IK) at a fixed loop rate. Starting values from the `ur_rtde` examples are a 500 Hz loop, `dt` 0.002, lookahead 0.1 s, gain 300. Community reports put workable ranges at lookahead 0.03 to 0.2 s and gain 100 to 2000. PolyScope 5.26 lowered the minimum lookahead to 0.01 s. **(to test)** on a UR10e at course speeds, and whether a slower Python loop (125 to 250 Hz) is smooth enough.
-- **Open decision.** The alternative to streaming `servoL` from the laptop is a small URScript program on the robot that servos toward a target the laptop writes into RTDE input registers. That makes laptop timing jitter matter less. Prototype both against URSim and pick one before Milestone 3.
+- **Follow mode** streams filtered targets with `servoL` (or `servoJ` after IK) at a fixed loop rate. Starting values from the `ur_rtde` examples are a 500 Hz loop, `dt` 0.002, lookahead 0.1 s, gain 300. Community reports put workable ranges at lookahead 0.03 to 0.2 s and gain 100 to 2000. PolyScope 5.26 lowered the minimum lookahead to 0.01 s. The bridge runs at 250 Hz, `dt` 0.004, lookahead 0.1 s, gain 300. In URSim under emulation on an M-series Mac, a 25 s circle at up to 0.16 m/s had 19 late ticks in about 9,000 and no rejected setpoints. **(to test)** on a UR10e at course speeds.
+- **Decided: `servoL` through `ur_rtde`.** `ur_rtde`'s control interface already runs a URScript program on the robot that reads each target from RTDE input registers and servos toward it, so a custom robot-side script would repeat that work. What a custom script would add is a robot-side stop when the laptop goes quiet, and `ur_rtde` has that too (see below).
+- **Robot-side watchdog.** On connect the bridge calls `setWatchdog(10 Hz)`. Every servo period sends either a `servoL` or a `kickWatchdog`. If the robot hears nothing for 100 ms, because the bridge froze or was killed, the controller ends the control script with a protective stop (C207A0) and the arm stops. Without it, a killed bridge left the arm holding position with the control script still running. A protective stop then needs clearing on the pendant, which is intended: a bridge that died mid-motion needs a person to look.
+- **Before driving, the bridge checks the robot is ready.** It reads robot and safety mode first and names the problem: emergency stop, protective stop, or brakes not released.
+- **`ur_rtde` is not thread-safe.** Every driver call goes through the bridge's one lock. A test that called the driver from a second thread while the servo loop ran hung inside `ur_rtde`.
 - **Clip recording** uses `teachMode()` (freedrive) and samples `getActualQ()` and `getActualTCPPose()` at a fixed rate into a clip file.
 - **Clip playback** first moves slowly with `moveJ` to the clip's start pose, then replays the samples. Playback speed is a fraction of recorded speed, capped by the limiter.
 - **Stopping** uses `servoStop()` or `speedStop()` with a deceleration, then `stopScript()` on shutdown.
@@ -67,7 +72,9 @@ All values live in the config file. Defaults should be conservative. Proposed st
 | Max TCP acceleration | 0.5 m/s² | |
 | Approach speed | 0.05 m/s | Slow move to the first target, or to a far one after a stop |
 | Max step per message | 0.05 m | Larger jumps while following are rejected, not clamped |
-| Orientation | fixed per arm | First version holds tool orientation constant |
+| Orientation | fixed per arm | First version holds tool orientation constant. If the tool starts turned, it turns to this orientation along the shortest path |
+| Max angular speed | 0.3 rad/s | Cap on how fast the tool turns. Half a turn takes about 11 s |
+| Max angular acceleration | 1.0 rad/s² | |
 | Watchdog timeout | 250 ms | No accepted target for this long means stop |
 | Filter | One Euro, tuned in UI | |
 
@@ -77,12 +84,13 @@ The box limits the TCP, not the flange. On connect the bridge reads the robot's 
 
 How follow mode treats each target:
 
-- **First target, or the first after a stop.** If it is within the step limit of the current TCP position, following starts. If it is further, the arm moves to it at the approach speed, and switches to normal speed once it is within the step limit.
+- **First target, or the first after a stop.** If it is within the step limit of the current TCP position, following starts. If it is further, the arm moves to it at the approach speed, and switches to normal speed once it is within the step limit. A target that keeps moving faster than the approach speed is never reached, so the arm keeps approaching slowly. The sender should hold still until the window says Following.
+- **Tool outside the box.** Motion only starts from inside the box. If the tool is outside it, the bridge stops and latches with a message to move the tool inside with the teach pendant.
 - **While following.** The step is measured against the last accepted target. A larger jump is rejected and counted in the window. Rejected targets do not feed the watchdog, so a sender that jumps and stays away stops the arm, and its next target starts a slow approach.
 - **Watchdog stop.** Motion stops. The next target starts following again, using the rule for a first target.
 - **Explicit stop.** `/stop`, the window's Stop button, a protective stop, or a lost connection stop motion and latch. Targets are ignored until `/resume` or the window's Resume button. A protective stop must also be cleared on the pendant first.
 
-Every setpoint sent to the driver passes a final gate in `limits.py`. It checks the box, the orientation, and the speed and acceleration between setpoints. A failure there is a bug, so the gate stops the arm and latches.
+Every setpoint sent to the driver passes a final gate in `limits.py`. It checks the box, finite values, and the linear and angular speed and acceleration between setpoints. A failure there is a bug, so the gate stops the arm and latches.
 
 Clips are checked against the box when saved and again before they play. A clip with any sample outside the box is refused. If the requested playback speed would exceed the speed cap, playback is slowed to fit.
 
@@ -141,12 +149,14 @@ orientation = [3.1416, 0.0, 0.0]               # fixed TCP orientation, axis-ang
 [limits]
 table_z = 0.052           # work surface top in the base frame
 box_min = [-0.4, -0.9, 0.15]
-box_max = [0.4, -0.4, 0.8]
+box_max = [0.4, -0.4, 0.65]
 max_speed = 0.25
 max_accel = 0.5
 approach_speed = 0.05
 max_step = 0.05
 watchdog_ms = 250
+max_angular_speed = 0.3
+max_angular_accel = 1.0
 
 [filter]
 min_cutoff = 1.0
@@ -192,8 +202,10 @@ allowed_origins = []      # extra web pages allowed to open a WebSocket
 
 - Does Local mode on the pendant block `ur_rtde` control? **(to test)**
 - Does `ur_rtde` need the pendant in Remote Control mode? **(to test)**
-- Does URSim run reliably on Apple Silicon through Docker with `--platform=linux/amd64`? Reports conflict.
-- servoL streaming or robot-side script with registers.
+- ~~Does URSim run reliably on Apple Silicon?~~ Yes. URSim 5.26 runs under amd64 emulation in Docker Desktop and takes about a minute to start. See `scripts/ursim.py`.
+- ~~servoL streaming or robot-side script?~~ `servoL` through `ur_rtde`, with its robot-side watchdog. See section 3.
+- The robot's own tool acceleration briefly exceeded the 0.5 m/s² setpoint cap in URSim, peaking at 0.6 m/s² for under 0.15 s, once when the approach handed over to following and once when the sender stopped. Every setpoint was within the cap, so this comes from `servoL`'s tracking. Check on the arm whether it matters.
 - One fixed tool orientation, or allow orientation targets later.
 - Licence (MIT would match `ur_rtde`).
-- Whether every corner of the example box is reachable with the gripper pointing down. The far top corner is close to the UR10e's 1.3 m reach. Check in URSim and tighten the box if needed.
+- ~~Is every corner of the example box reachable with the tool pointing down?~~ Not with the top at 0.8. URSim's inverse kinematics found no solution at y = -0.9 above z = 0.695 at the side corners. The top is now 0.65, which keeps the full table area and leaves about 45 mm of margin below that limit.
+- Wrist 3 can wind toward its joint limit. Starting the bridge with the tool turned half a turn from the config orientation makes it turn half a turn, and repeated runs in URSim wound wrist 3 to 360° and a protective stop (C150A0). Start each session with wrist 3 near 0°. A start-up check could warn about this.

@@ -32,18 +32,27 @@ Take a photo of each item.
 - Expect one installation file per arm, because safety planes depend on where each arm sits.
 - Write each arm's safety checksum on its setup card so anyone can check that nothing changed.
 - Network, services, and passwords are general settings and are likely set separately on each pendant. Not confirmed.
+- **To do (maintainer).** The URSim used for development has its safety configuration confirmed with URSim's factory defaults (tool speed 1.5 m/s, force 150 N, and so on), only so RTDE would stream data. Replace it with the lab's real safety settings once they are chosen, so simulation runs under the same limits as the arms.
 
-## 5. Before any supervised run
+## 5. Robotiq gripper
+
+- The arms carry a Robotiq 2F-140 on the e-Series wrist coupling, so it uses the tool connector.
+- Install the Robotiq Grippers URCap (UCG-3.48.0 or later for PolyScope 5.25.1+), then set Installation > General > Tool I/O > Controlled by to `Robotiq_Grippers`. That switches the tool connector to the communication interface at 24 V.
+- The URCap listens on port 63352 for gripper commands.
+- URSim loads the same URCap from `ursim/urcaps/`, but it cannot simulate the gripper itself. Gripper messages are tested against a fake and need a hardware check.
+
+## 6. Before any supervised run
 
 - Pendant in Local mode until the run starts.
 - Simulation evidence from the group, and a spoken explanation of what the arm will do.
 - Reduced speed for the first run.
 - Someone at the pendant with the emergency stop within reach.
 
-## 6. Still to test on the arms
+## 7. Still to test on the arms
 
 - Whether Local mode blocks `ur_rtde` control.
 - Whether `ur_rtde` needs Remote Control mode.
 - Servo settings that are smooth on a UR10e.
+- Wrist 3 starting angle. Start each session with wrist 3 near 0°, so turning the tool to the config orientation cannot reach the joint limit.
 - Force thresholds for push, tap, and lean.
 - Clamping risk where the arms sit close to walls or furniture, as part of the risk assessment.

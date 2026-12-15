@@ -1,9 +1,9 @@
 """Command-line entry point.
 
-    ur-robot-bridge --config config/arm-a.toml --fake
+    ur-robot-bridge --config config/arm-a.toml          # URSim or the arm, from [robot] target
+    ur-robot-bridge --config config/arm-a.toml --fake   # in-memory fake robot
 
-The status window (Milestone 4) and the UR driver (Milestone 3) are not built
-yet, so for now the bridge runs without a window against the fake driver.
+The status window (Milestone 4) is not built yet, so the bridge runs without a window.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import sys
 from . import __version__
 from .bridge import Bridge
 from .config import ConfigError, load_config
+from .driver.base import DriverError
 from .driver.fake import FakeDriver
 from .limits import MotionRefused
 from .servers import PortInUse, Servers
@@ -46,37 +47,55 @@ def main(argv: list[str] | None = None) -> int:
     for w in config.warnings:
         log.warning(w)
 
-    if not args.fake:
-        print("The UR driver is not built yet (Milestone 3). Run with --fake.", file=sys.stderr)
-        return 2
+    if args.fake:
+        driver = FakeDriver(pose=_middle_pose(config), tcp_offset=config.tool.tcp_offset)
+        driver_name = "fake driver"
+    else:
+        address = config.robot.address
+        if not address:
+            print(f"No address for target '{config.robot.target}' in [robot]. Set it or run with --fake.", file=sys.stderr)
+            return 2
+        from .driver.ur import URDriver
 
-    driver = FakeDriver(pose=_middle_pose(config), tcp_offset=config.tool.tcp_offset)
+        driver = URDriver(address)
+        driver_name = f"{'URSim' if config.robot.target == 'sim' else 'robot'} at {address}"
+
     bridge = Bridge(config, driver)
     try:
         bridge.start()
-    except MotionRefused as e:
+    except (MotionRefused, DriverError) as e:
         print(f"Cannot start: {e}", file=sys.stderr)
         bridge.shutdown()
         return 1
 
     try:
-        asyncio.run(_serve(bridge, config))
+        asyncio.run(_serve(bridge, config, driver_name))
     except PortInUse as e:
         print(e.strerror, file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         pass
     finally:
-        bridge.shutdown()
-        log.info("Stopped")
+        _shutdown(bridge)
     return 0
 
 
-async def _serve(bridge: Bridge, config) -> None:
+def _shutdown(bridge: Bridge) -> None:
+    """Stop motion and disconnect. A second Ctrl+C must not cut this short."""
+    previous = signal.getsignal(signal.SIGINT)
+    signal.signal(signal.SIGINT, lambda *_: log.info("Already stopping"))
+    try:
+        bridge.shutdown()
+        log.info("Stopped")
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
+async def _serve(bridge: Bridge, config, driver_name: str) -> None:
     servers = Servers(bridge, config)
     await servers.start()
     p = config.ports
-    log.info("Driving %s (fake driver)", config.robot.name)
+    log.info("Driving %s (%s)", config.robot.name, driver_name)
     log.info("OSC in on %s:%d, OSC out to %s:%d", config.network.bind, p.osc_in, config.network.bind, p.osc_out)
     log.info("WebSocket at ws://localhost:%d/ws, status at http://localhost:%d/status", p.http, p.http)
     log.info("Press Ctrl+C to stop")

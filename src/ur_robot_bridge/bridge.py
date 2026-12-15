@@ -117,6 +117,7 @@ class Bridge:
     def tick(self) -> None:
         with self._lock:
             self.follow.tick(self._clock())
+            self.gate.keepalive()
 
     def fault(self, error: BaseException) -> None:
         """Something failed in the servo loop. Stop first, then report."""

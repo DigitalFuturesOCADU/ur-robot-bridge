@@ -13,10 +13,13 @@ from ur_robot_bridge.limits import (
     Verdict,
     Workspace,
 )
+from ur_robot_bridge.limits import OrientationProfile
+from ur_robot_bridge.rotation import angle_between, angular_velocity, quat_from_rotvec
 from ur_robot_bridge.vec import dist, norm, sub
 
 from .conftest import make_config
 
+Q = quat_from_rotvec((3.1416, 0.0, 0.0))  # tool down, as in the example config
 BOX = Workspace((-0.4, -0.9, 0.15), (0.4, -0.4, 0.8))
 
 
@@ -52,19 +55,19 @@ def test_first_target_near_the_tcp_follows(limiter):
 
 
 def test_first_target_far_from_the_tcp_approaches(limiter):
-    c = limiter.check_target((0.3, -0.5, 0.7), last_accepted=None, actual=(0.0, -0.65, 0.4))
+    c = limiter.check_target((0.3, -0.5, 0.6), last_accepted=None, actual=(0.0, -0.65, 0.4))
     assert c.verdict is Verdict.APPROACH
-    assert c.point == (0.3, -0.5, 0.7)
+    assert c.point == (0.3, -0.5, 0.6)
 
 
 def test_far_jump_while_following_is_rejected(limiter):
-    c = limiter.check_target((0.3, -0.5, 0.7), last_accepted=(0.0, -0.65, 0.4), actual=(0.0, -0.65, 0.4))
+    c = limiter.check_target((0.3, -0.5, 0.6), last_accepted=(0.0, -0.65, 0.4), actual=(0.0, -0.65, 0.4))
     assert c.verdict is Verdict.REJECT
     assert "step limit" in c.reason
 
 
 def test_small_step_while_following_is_accepted(limiter):
-    c = limiter.check_target((0.04, -0.65, 0.4), last_accepted=(0.0, -0.65, 0.4), actual=(0.3, -0.5, 0.7))
+    c = limiter.check_target((0.04, -0.65, 0.4), last_accepted=(0.0, -0.65, 0.4), actual=(0.3, -0.5, 0.6))
     assert c.verdict is Verdict.FOLLOW
 
 
@@ -107,15 +110,16 @@ def test_profile_respects_caps_and_arrives_without_overshoot():
 # Motion gate
 
 
-def test_gate_sends_fixed_orientation(gate, driver, config):
-    start = gate.begin()
-    gate.servo_to((start[0] + 5e-6, start[1], start[2]))
-    assert driver.setpoints[-1][3:] == config.tool.orientation
+def test_gate_sends_the_orientation_it_is_given(gate, driver):
+    start, q = gate.begin()
+    gate.servo_to((start[0] + 5e-6, start[1], start[2]), q)
+    sent = quat_from_rotvec(driver.setpoints[-1][3:])
+    assert angle_between(sent, Q) < 1e-9  # 3.1416 rad comes back as the same turn the other way
 
 
 def test_gate_refuses_before_begin(gate, driver):
     with pytest.raises(MotionRefused, match="begin"):
-        gate.servo_to((0.0, -0.65, 0.4))
+        gate.servo_to((0.0, -0.65, 0.4), Q)
     assert gate.latched
     assert driver.calls[-1] == "servo_stop"
 
@@ -123,38 +127,38 @@ def test_gate_refuses_before_begin(gate, driver):
 def test_gate_refuses_outside_the_box(gate, driver):
     gate.begin()
     with pytest.raises(MotionRefused, match="outside"):
-        gate.servo_to((0.0, -0.65, 0.1))
+        gate.servo_to((0.0, -0.65, 0.1), Q)
     assert gate.latched
     assert "servo_l" not in driver.calls
 
 
 def test_gate_refuses_a_step_over_the_speed_cap(gate, config):
-    start = gate.begin()
+    start, q = gate.begin()
     too_far = config.limits.max_speed * gate.dt * 1.5
     with pytest.raises(MotionRefused, match="speed"):
-        gate.servo_to((start[0] + too_far, start[1], start[2]))
+        gate.servo_to((start[0] + too_far, start[1], start[2]), q)
     assert gate.latched
 
 
 def test_gate_refuses_a_change_over_the_accel_cap(gate, config):
-    start = gate.begin()
+    start, q = gate.begin()
     # A full-speed step straight from rest needs far more than max_accel.
     step = config.limits.max_speed * gate.dt
     with pytest.raises(MotionRefused, match="acceleration"):
-        gate.servo_to((start[0] + step, start[1], start[2]))
+        gate.servo_to((start[0] + step, start[1], start[2]), q)
 
 
 def test_gate_refuses_non_finite(gate):
     gate.begin()
     with pytest.raises(MotionRefused):
-        gate.servo_to((math.nan, -0.65, 0.4))
+        gate.servo_to((math.nan, -0.65, 0.4), Q)
 
 
 def test_gate_stops_on_protective_stop(gate, driver):
     gate.begin()
     driver.trigger_protective_stop()
     with pytest.raises(MotionRefused, match="Protective"):
-        gate.servo_to((0.0, -0.65, 0.4))
+        gate.servo_to((0.0, -0.65, 0.4), Q)
     assert gate.latched
     with pytest.raises(MotionRefused, match="pendant"):
         gate.resume()
@@ -167,7 +171,7 @@ def test_gate_stops_on_lost_connection(gate, driver):
     gate.begin()
     driver.drop_connection()
     with pytest.raises(MotionRefused, match="connection"):
-        gate.servo_to((0.0, -0.65, 0.4))
+        gate.servo_to((0.0, -0.65, 0.4), Q)
     assert gate.latched
 
 
@@ -212,3 +216,39 @@ def test_stop_never_raises(gate, driver):
     driver.servo_stop = broken
     gate.stop("test", latch=True)
     assert gate.latched
+
+
+# Orientation
+
+
+def test_orientation_profile_turns_half_a_turn_within_caps():
+    dt, wmax, amax = 1 / 250, 0.3, 1.0
+    start = quat_from_rotvec((0.0, math.pi, 0.0))
+    goal = quat_from_rotvec((math.pi, 0.0, 0.0))
+    assert math.degrees(angle_between(start, goal)) == pytest.approx(180, abs=0.01)
+    prof = OrientationProfile(amax)
+    prof.reset(start)
+    prev, prev_w = start, (0.0, 0.0, 0.0)
+    for _ in range(int(20 / dt)):
+        q = prof.step(goal, wmax, dt)
+        w = angular_velocity(prev, q, dt)
+        assert norm(w) <= wmax * (1 + 1e-6)
+        assert norm(sub(w, prev_w)) / dt <= amax * (1 + 1e-6) + 1e-6
+        prev, prev_w = q, w
+    assert angle_between(prof.orientation, goal) < 1e-4
+
+
+def test_gate_refuses_a_fast_turn(gate):
+    start, q = gate.begin()
+    turned = quat_from_rotvec((3.1416, 0.0, 0.05))
+    with pytest.raises(MotionRefused, match="angular speed"):
+        gate.servo_to(start, turned)
+    assert gate.latched
+
+
+def test_gate_will_not_begin_outside_the_box(gate, driver):
+    driver.move_by_hand((0.0, -0.6, 0.07, 3.1416, 0.0, 0.0))
+    with pytest.raises(MotionRefused, match="outside the workspace box.*teach pendant"):
+        gate.begin()
+    assert gate.latched
+    assert not driver.setpoints

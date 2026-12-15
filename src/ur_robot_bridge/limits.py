@@ -18,6 +18,7 @@ from typing import NoReturn
 
 from .config import Config, LimitsConfig
 from .driver.base import DriverError, RobotDriver
+from .rotation import Quat, angle_between, angular_velocity, conj, mul, quat_from_rotvec, rotvec_from_quat
 from .vec import Vec3, add, dist, is_finite, norm, scale, sub
 
 TCP_POSITION_TOLERANCE = 1e-3  # m
@@ -131,6 +132,40 @@ class MotionProfile:
         return self.position
 
 
+class OrientationProfile:
+    """Turns an orientation toward a goal with capped angular speed and acceleration.
+
+    Works like MotionProfile, with an angular velocity vector in the base frame,
+    so the caps hold by construction and the tool slows down to arrive.
+    """
+
+    def __init__(self, max_accel: float) -> None:
+        self.max_accel = max_accel
+        self.orientation: Quat = (1.0, 0.0, 0.0, 0.0)
+        self.velocity: Vec3 = (0.0, 0.0, 0.0)
+
+    def reset(self, orientation: Quat) -> None:
+        self.orientation = orientation
+        self.velocity = (0.0, 0.0, 0.0)
+
+    def step(self, goal: Quat, max_speed: float, dt: float) -> Quat:
+        to_goal = rotvec_from_quat(mul(goal, conj(self.orientation)))
+        remaining = norm(to_goal)
+        if remaining > 0.0:
+            speed = min(max_speed, math.sqrt(2.0 * self.max_accel * remaining), remaining / dt)
+            desired = scale(to_goal, speed / remaining)
+        else:
+            desired = (0.0, 0.0, 0.0)
+        dw = sub(desired, self.velocity)
+        dw_len = norm(dw)
+        dw_max = self.max_accel * dt
+        if dw_len > dw_max:
+            dw = scale(dw, dw_max / dw_len)
+        self.velocity = add(self.velocity, dw)
+        self.orientation = mul(quat_from_rotvec(scale(self.velocity, dt)), self.orientation)
+        return self.orientation
+
+
 class MotionRefused(RuntimeError):
     """The gate refused to move the robot. Motion has been stopped."""
 
@@ -154,6 +189,8 @@ class MotionGate:
         self._tcp_checked = False
         self._prev: Vec3 | None = None
         self._prev_vel: Vec3 = (0.0, 0.0, 0.0)
+        self._prev_q: Quat = (1.0, 0.0, 0.0, 0.0)
+        self._prev_w: Vec3 = (0.0, 0.0, 0.0)
 
     # Lifecycle
 
@@ -191,6 +228,9 @@ class MotionGate:
     def actual_position(self) -> Vec3:
         return tuple(self._driver.tcp_pose()[:3])  # type: ignore[return-value]
 
+    def actual_orientation(self) -> Quat:
+        return quat_from_rotvec(tuple(self._driver.tcp_pose()[3:]))  # type: ignore[arg-type]
+
     @property
     def active(self) -> bool:
         """True between begin() and the next stop."""
@@ -198,15 +238,24 @@ class MotionGate:
 
     # Motion
 
-    def begin(self) -> Vec3:
-        """Start a run of setpoints from the actual TCP position, and return it."""
+    def begin(self) -> tuple[Vec3, Quat]:
+        """Start a run of setpoints from the actual TCP pose, and return it."""
         self._require_can_move()
-        position = self.actual_position()
+        pose = self._driver.tcp_pose()
+        position: Vec3 = tuple(pose[:3])  # type: ignore[assignment]
+        orientation = quat_from_rotvec(tuple(pose[3:]))  # type: ignore[arg-type]
+        if not self.workspace.contains(position, tol=1e-3):
+            self._refuse(
+                f"The tool is outside the workspace box, at {_fmt(position)}. "
+                "Move it inside with the teach pendant, then resume"
+            )
         self._prev = position
         self._prev_vel = (0.0, 0.0, 0.0)
-        return position
+        self._prev_q = orientation
+        self._prev_w = (0.0, 0.0, 0.0)
+        return position, orientation
 
-    def servo_to(self, position: Vec3) -> None:
+    def servo_to(self, position: Vec3, orientation: Quat) -> None:
         """Send one setpoint, one servo period after the previous one."""
         self._require_can_move()
         if self._prev is None:
@@ -223,8 +272,17 @@ class MotionGate:
         accel = norm(sub(velocity, self._prev_vel)) / self.dt
         if accel > limits.max_accel * (1 + 1e-6) + 1e-6:
             self._refuse(f"Setpoint acceleration of {accel:.2f} m/s^2 is over the cap")
+        if len(orientation) != 4 or not is_finite(orientation):
+            self._refuse("Setpoint orientation is not a quaternion")
+        turn = angle_between(self._prev_q, orientation)
+        if turn > limits.max_angular_speed * self.dt * (1 + 1e-6) + 1e-9:
+            self._refuse(f"Setpoint turn of {math.degrees(turn):.2f} degrees is over the angular speed cap")
+        w = angular_velocity(self._prev_q, orientation, self.dt)
+        ang_accel = norm(sub(w, self._prev_w)) / self.dt
+        if ang_accel > limits.max_angular_accel * (1 + 1e-6) + 1e-6:
+            self._refuse(f"Setpoint angular acceleration of {ang_accel:.2f} rad/s^2 is over the cap")
 
-        pose = (*position, *self._cfg.tool.orientation)
+        pose = (*position, *rotvec_from_quat(orientation))
         try:
             self._driver.servo_l(pose, self.dt, self._cfg.servo.lookahead, self._cfg.servo.gain)
         except DriverError as e:
@@ -232,6 +290,15 @@ class MotionGate:
             raise MotionRefused(str(e)) from e
         self._prev = tuple(position)  # type: ignore[assignment]
         self._prev_vel = velocity
+        self._prev_q = orientation
+        self._prev_w = w
+
+    def keepalive(self) -> None:
+        """Tell the robot the bridge is alive. Never raises, never moves."""
+        try:
+            self._driver.keepalive()
+        except Exception:
+            pass
 
     def stop(self, reason: str, *, latch: bool) -> None:
         """Stop motion. Never raises. A latched stop needs resume()."""

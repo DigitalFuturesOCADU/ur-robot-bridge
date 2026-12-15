@@ -55,3 +55,10 @@ class RobotDriver(Protocol):
         ...
 
     def stop_script(self) -> None: ...
+
+    def keepalive(self) -> None:
+        """Called once per servo period, so the robot can tell the bridge is alive.
+
+        Must not move the robot and must be safe to call at any time.
+        """
+        ...

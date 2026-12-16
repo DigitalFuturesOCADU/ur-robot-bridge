@@ -115,8 +115,11 @@ def test_status_updates_report_changes_once():
     assert [m.args[0] for m in bridge.status_updates()] == ["Following"]
     run(bridge, clock, 0.4)  # watchdog
     texts = [m.args[0] for m in bridge.status_updates()]
-    assert texts[0].startswith("Paused: No targets")
-    assert "Idle, waiting for targets" in texts
+    assert texts == ["Paused: No targets for the watchdog timeout"]  # said once, not twice
+    assert bridge.mode == "paused"
+    assert bridge.snapshot()["status_text"].startswith("Paused. Targets stopped")
+    run(bridge, clock, 0.2, target=(0, -65, 40))  # targets come back
+    assert bridge.mode == "follow"
 
 
 def test_rejection_status_is_throttled():
@@ -183,3 +186,21 @@ def test_status_has_the_arm_and_the_latest_target_for_the_3d_view():
     t = bridge.snapshot()["target"]
     assert t["requested"][0] > 0.4 and t["accepted"][0] == 0.4
     assert t["age"] == 0.5
+
+
+def test_wrist3_far_from_zero_is_warned_about_at_start():
+    import math
+
+    from ur_robot_bridge import kinematics
+    from ur_robot_bridge.driver.fake import SEED_Q
+
+    config = make_config()
+    driver = FakeDriver(pose=(0.0, -0.65, 0.4, 3.1416, 0.0, 0.0))
+    q = list(kinematics.inverse_near((0.0, -0.65, 0.4, 3.1416, 0.0, 0.0), SEED_Q, config.tool.tcp_offset))
+    q[5] = math.radians(-300)  # the tool stays put and turns; the wrist is wound most of a turn
+    driver.set_joints(q)
+    bridge = Bridge(config, driver, clock=Clock())
+    bridge.start(run_loop=False)
+    assert any(w.startswith("Wrist 3 is at") for w in bridge.snapshot()["warnings"])
+    bridge2, _, _ = make_bridge()
+    assert not any(w.startswith("Wrist 3") for w in bridge2.snapshot()["warnings"])

@@ -112,7 +112,7 @@ def test_no_targets_pauses_the_arm(bridge, config):
     start = _pose(bridge)[:3]
     _hold(bridge, start, 0.5)
     time.sleep(config.limits.watchdog_ms / 1000 + 0.5)
-    assert bridge.mode == "idle"
+    assert bridge.mode == "paused"
     assert "No targets" in bridge.gate.last_stop_reason
     assert not bridge.gate.latched
 
@@ -179,7 +179,7 @@ def test_record_from_targets_then_play_it_back(bridge):
     # Move away, let follow mode time out, then play the clip from there.
     _hold(bridge, (start[0] - 0.04, start[1] - 0.025, start[2] + 0.025), 3.0)
     time.sleep(0.6)
-    assert bridge.mode == "idle"
+    assert bridge.mode == "paused"
     bridge.status_updates()
     reply = bridge.handle(Message("/clip/play", ["ursim-arc", 1.0]))
     assert reply.args[0] == 'Getting ready to play "ursim-arc"'

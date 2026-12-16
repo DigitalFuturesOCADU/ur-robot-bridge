@@ -8,21 +8,32 @@ gate. Times are seconds from a monotonic clock, passed in by the caller.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import Enum
 
 from ..config import Config
 from ..filters import OneEuro3
 from ..limits import Limiter, MotionGate, MotionProfile, MotionRefused, OrientationProfile, TargetCheck, Verdict
-from ..rotation import quat_from_rotvec, tool_orientation
+from ..rotation import angle_between, quat_from_rotvec, tool_orientation
 from ..vec import Vec3, dist
 from ..watchdog import Watchdog
 
 
 class FollowState(Enum):
     IDLE = "idle"
+    PAUSED = "paused"  # targets stopped; the next one moves the arm again, like idle
     APPROACH = "approach"
     FOLLOW = "follow"
+
+    @property
+    def moving(self) -> bool:
+        return self in (FollowState.APPROACH, FollowState.FOLLOW)
+
+
+# A turn larger than this at the start of a run is announced, since the wrist
+# moves visibly for a few seconds before the tool settles.
+TURN_NOTICE = math.radians(15)
 
 
 @dataclass
@@ -51,6 +62,8 @@ class FollowMode:
         self._goal: Vec3 | None = None
         # The latest target as sent and as accepted, kept after a stop, for the window.
         self.last_target: tuple[Vec3, Vec3 | None, float] | None = None
+        # Set when a run starts with a large turn, for the bridge to announce once.
+        self.turn_notice: str | None = None
         # The latest tool angles (yaw, tilt_x, tilt_y) as sent and as used, in radians.
         self.last_angles: tuple[Vec3, Vec3] = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
 
@@ -93,7 +106,7 @@ class FollowMode:
             self.stats.last_reject_reason = check.reason
             return check
 
-        if self.state is FollowState.IDLE:
+        if not self.state.moving:
             try:
                 start = self._gate.begin()
             except MotionRefused as e:
@@ -104,6 +117,10 @@ class FollowMode:
             self._turn.reset(start[1])
             self._filter.reset()
             self.state = FollowState.FOLLOW if check.verdict is Verdict.FOLLOW else FollowState.APPROACH
+            turn = angle_between(start[1], tool_orientation(self._base_orientation, *held))
+            if turn > TURN_NOTICE:
+                to = "the angle sent" if angles is not None else "its resting angle"
+                self.turn_notice = f"The tool turns {math.degrees(turn):.0f}° to {to} first, over a few seconds"
 
         assert check.point is not None
         self.stats.accepted += 1
@@ -117,11 +134,12 @@ class FollowMode:
 
     def tick(self, now: float) -> None:
         """Advance one servo period."""
-        if self.state is FollowState.IDLE or self._goal is None:
+        if not self.state.moving or self._goal is None:
             return
         if self._watchdog.expired(now):
             self._gate.stop("No targets for the watchdog timeout", latch=False)
             self._to_idle()
+            self.state = FollowState.PAUSED
             return
         speed = self._limits.approach_speed if self.state is FollowState.APPROACH else self._limits.max_speed
         setpoint = self._profile.step(self._goal, speed, self._gate.dt)
@@ -133,6 +151,12 @@ class FollowMode:
             return
         if self.state is FollowState.APPROACH and dist(setpoint, self._goal) <= self._limits.max_step:
             self.state = FollowState.FOLLOW
+
+    def turn_left(self) -> float:
+        """How far the tool still has to turn to its goal orientation, in radians."""
+        if not self.state.moving:
+            return 0.0
+        return angle_between(self._turn.orientation, self._orientation_goal)
 
     @property
     def goal(self) -> Vec3 | None:
@@ -150,7 +174,7 @@ class FollowMode:
 
     def release(self) -> None:
         """Hand the arm to another mode. Ends a run without latching or counting a stop."""
-        if self.state is not FollowState.IDLE:
+        if self.state.moving:
             self._gate.finish()
         self._to_idle()
 

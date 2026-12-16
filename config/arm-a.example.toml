@@ -1,6 +1,7 @@
 # Bridge settings for one arm. Copy this file per arm and keep it with the
 # arm's setup card. Units are centimetres, degrees and seconds, in the robot
-# base frame, as the pendant shows it.
+# base frame. That is the pendant's Base view, which shows millimetres, so
+# divide its numbers by 10.
 
 [robot]
 name = "arm-a"

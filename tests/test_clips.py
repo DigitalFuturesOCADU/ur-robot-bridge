@@ -486,3 +486,17 @@ def test_status_has_the_planned_tool_path_while_a_clip_plays():
     assert max(p[0] for p in path) == pytest.approx(0.1, abs=2e-3)  # the sweep's far end
     tick_until_idle(bridge, clock)
     assert bridge.snapshot()["clips"]["playing"] is None
+
+
+def test_saving_a_pose_tilted_past_the_target_limits_warns():
+    import math
+
+    from ur_robot_bridge.rotation import quat_from_rotvec, rotvec_from_quat, tool_orientation
+
+    bridge, driver, clock = make_bridge()
+    assert "past the /target limits" not in bridge.save_pose("level")
+    base = quat_from_rotvec(bridge.config.tool.orientation)
+    tilted = rotvec_from_quat(tool_orientation(base, 0.0, math.radians(45), 0.0))
+    driver.move_by_hand((*driver.tcp_pose()[:3], *tilted))
+    text = bridge.save_pose("leaning")
+    assert "tilt 45°" in text and "past the /target limits" in text

@@ -206,12 +206,14 @@ function render(s) {
 
   setText("status-text", s.status_text);
   const state = document.querySelector(".state");
-  state.className = `state ${s.latched ? "stopped" : s.mode === "follow" ? "ok" : s.busy || s.mode === "record" ? "busy" : ""}`;
+  const amber = s.busy || s.mode === "record" || s.mode === "paused";
+  state.className = `state ${s.latched ? "stopped" : s.mode === "follow" ? "ok" : amber ? "busy" : ""}`;
   let detail = "";
   if (s.latched) detail = "Targets are ignored until you press Resume or a sender sends /resume.";
   else if (s.mode === "approach") detail = "The sender should hold still until this says Following.";
   else if (s.mode === "clip") detail = "Targets are ignored while a clip plays. Send /clip/stop to stop it.";
   else if (s.mode === "record") detail = "Freedrive is on. Guide the arm by hand, then Save or Discard.";
+  else if (s.mode === "paused") detail = "The sender went quiet. The arm moves again by itself when targets come back. Press Stop to keep it still.";
   else if (s.mode === "idle") detail = "Send /target messages to move the arm.";
   setText("status-detail", detail);
   $("resume").disabled = !s.latched;

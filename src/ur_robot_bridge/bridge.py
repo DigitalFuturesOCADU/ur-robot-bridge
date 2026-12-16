@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import collections
 import logging
+import math
 import threading
 import time
 from dataclasses import dataclass, field
@@ -40,12 +41,16 @@ from .messages import (
     status_message,
 )
 from .modes.clips import ClipPlayer, Recorder, clip_from_recording, pose_clip
-from .modes.follow import FollowMode, FollowState
+from .modes.follow import TURN_NOTICE, FollowMode, FollowState
 from .rotation import Quat, matrix, quat_from_rotvec, tool_angles, tool_orientation
 
 log = logging.getLogger(__name__)
 
 REPEAT_STATUS_AFTER_S = 1.0
+
+# Wrist 3 turns from -360° to 360°. Starting beyond this, a session of turning
+# the tool can wind it to the limit.
+WRIST3_WARN_DEG = 180.0
 
 
 class Bridge:
@@ -69,6 +74,7 @@ class Bridge:
         self.recorder = Recorder(self.gate, config, self.store)
         self.player = ClipPlayer(self.gate, config, self.store, self._lock, self._event)
         self._events: collections.deque[str] = collections.deque(maxlen=50)
+        self._start_warnings: list[str] = []
         self._loop: ServoLoop | None = None
         self._status = _StatusTracker(clock)
         self.messages_in = 0
@@ -80,11 +86,27 @@ class Bridge:
         """Connect to the robot and start the servo loop."""
         with self._lock:
             self.gate.connect()
+            self._check_wrist3()
         if self.gripper is not None:
             self.gripper.device.start()
         if run_loop:
             self._loop = ServoLoop(self, self.config.servo.dt)
             self._loop.start()
+
+    def _check_wrist3(self) -> None:
+        """Warn when wrist 3 starts far from 0. Turning the tool can then wind it
+        to its joint limit (a protective stop) within a session or two."""
+        try:
+            wrist3 = math.degrees(self.gate.actual_joints()[5])
+        except Exception:
+            return
+        if abs(wrist3) > WRIST3_WARN_DEG:
+            text = (
+                f"Wrist 3 is at {wrist3:.0f}°. Turn it back toward 0° on the pendant before driving, "
+                "or turning the tool may reach its joint limit."
+            )
+            self._start_warnings.append(text)
+            self._event(text)
 
     def shutdown(self) -> None:
         """Stop motion first, then the servo loop, then disconnect."""
@@ -116,6 +138,9 @@ class Bridge:
                         self.follow.stats.ignored += 1  # another mode has the arm
                         return None
                     self.follow.on_target(point, self._clock(), angles)
+                    if self.follow.turn_notice:
+                        self._event(self.follow.turn_notice)
+                        self.follow.turn_notice = None
                     return None
                 case Stop():
                     self._stop_all("Stop message")
@@ -183,7 +208,7 @@ class Bridge:
                 raise ClipError(f"Stopped: {self.gate.latch_reason} Resume first.")
             if self.player.active:
                 raise ClipError("A clip is playing. Stop it first.")
-            if freedrive and self.follow.state is not FollowState.IDLE:
+            if freedrive and self.follow.state.moving:
                 raise ClipError("The arm is following targets. Stop sending them and wait for it to stop.")
             text = self.recorder.start(name, freedrive=freedrive, replace=replace)
         self._event(text)
@@ -220,6 +245,14 @@ class Bridge:
         clip = pose_clip(name, q, pose, self.config)  # type: ignore[arg-type]
         self.store.save(clip, replace=replace)
         text = f'Saved pose "{clip.name}"'
+        yaw, tilt_x, tilt_y = tool_angles(quat_from_rotvec(self.config.tool.orientation), quat_from_rotvec(tuple(pose[3:])))
+        lim = self.config.limits
+        if abs(yaw) > lim.max_yaw + 1e-3 or max(abs(tilt_x), abs(tilt_y)) > lim.max_tilt + 1e-3:
+            text += (
+                f". The tool is at yaw {math.degrees(yaw):.0f}° tilt {math.degrees(tilt_x):.0f}°, {math.degrees(tilt_y):.0f}°, "
+                f"past the /target limits of {math.degrees(lim.max_yaw):.0f}° and {math.degrees(lim.max_tilt):.0f}°. "
+                "The pose plays as saved, but the next /target turns the tool back within them"
+            )
         self._event(text)
         return text
 
@@ -394,7 +427,7 @@ class Bridge:
                     "running": bool(loop and loop.is_alive()),
                 },
                 "filter": dict(zip(("min_cutoff", "beta", "d_cutoff"), self.follow.filter.settings)),
-                "warnings": list(self.config.warnings),
+                "warnings": list(self.config.warnings) + self._start_warnings,
                 "clips": {
                     "folder": str(self.store.folder),
                     "saved": saved,
@@ -453,7 +486,11 @@ class Bridge:
                 return f'Recording "{rec.name}" is full at {seconds:.0f} s. Save or discard it'
             how = "guide the arm by hand" if rec.freedrive else "from targets"
             return f'Recording "{rec.name}", {how}: {seconds:.1f} s'
-        return _MODE_TEXT.get(self.mode, self.mode)
+        text = _MODE_TEXT.get(self.mode, self.mode)
+        turn = self.follow.turn_left()
+        if turn > TURN_NOTICE:
+            text += f", turning the tool ({math.degrees(turn):.0f}° to go)"
+        return text
 
     @property
     def mode(self) -> str:
@@ -526,7 +563,8 @@ class _StatusTracker:
                 out.append(f"Paused: {snap['last_stop_reason']}")
         if snap["mode"] != self.mode:
             self.mode = snap["mode"]
-            if self.mode not in ("clip", "record"):  # their own events say what is happening
+            # Clips and recording have their own events, and a pause was just reported above.
+            if self.mode not in ("clip", "record", "paused"):
                 out.append(_MODE_TEXT.get(self.mode, self.mode) if self.mode != "stopped" else f"Stopped: {snap['latch_reason']}")
         t = snap["targets"]
         if t["rejected"] != self.rejected:
@@ -550,6 +588,7 @@ FILTER_RANGES = {"min_cutoff": (0.05, 10.0), "beta": (0.0, 10.0)}
 
 _MODE_TEXT = {
     "idle": "Idle, waiting for targets",
+    "paused": "Paused. Targets stopped, and the arm moves again when they come back",
     "approach": "Moving slowly to the first target",
     "follow": "Following",
 }

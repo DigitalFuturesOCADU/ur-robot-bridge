@@ -5,8 +5,9 @@
 // slider sets the height. Move the mouse off the canvas and the targets stop,
 // so the bridge's watchdog pauses the arm. Space sends /stop, R sends /resume.
 //
-// Targets are in centimetres in the robot's own coordinates, the same numbers
-// the pendant shows. The bridge clamps them to the box and limits speed. The
+// Targets are in centimetres in the robot's base frame, the same axes and
+// origin as the pendant's Base view. The pendant shows millimetres, so divide
+// its numbers by 10. The bridge clamps targets to the box and limits speed. The
 // dot shows where the robot's tool actually is, from the /state messages the
 // bridge sends back.
 

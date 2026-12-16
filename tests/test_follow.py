@@ -103,7 +103,7 @@ def test_watchdog_stop_then_next_target_resumes():
     rig = Rig()
     rig.run(0.5, target=(0.02, -0.65, 0.4))
     rig.run(0.3)  # sender goes quiet
-    assert rig.follow.state is FollowState.IDLE
+    assert rig.follow.state is FollowState.PAUSED
     assert rig.gate.last_stop_reason.startswith("No targets")
     assert not rig.gate.latched
     rig.run(1.0, target=(0.04, -0.65, 0.4))
@@ -261,3 +261,22 @@ def test_turns_stay_under_the_angular_caps():
     qs = [quat_from_rotvec(p[3:]) for p in driver.setpoints]
     speeds = [angle_between(a, b) / dt for a, b in zip(qs, qs[1:])]
     assert max(speeds) <= bridge.config.limits.max_angular_speed * (1 + 1e-6)
+
+
+def test_a_large_turn_at_the_start_is_announced():
+    from .test_bridge import make_bridge
+    from ur_robot_bridge.messages import Message
+
+    bridge, driver, clock = make_bridge()
+    bridge.handle(Message("/target", (0, -65, 40, 60)))
+    texts = [m.args[0] for m in bridge.status_updates()]
+    assert any(t.startswith("The tool turns 60° to the angle sent first") for t in texts), texts
+    for _ in range(50):
+        bridge.tick()
+        clock.t += bridge.config.servo.dt
+    bridge.handle(Message("/target", (0, -65, 40, 60)))
+    assert "turning the tool" in bridge.snapshot()["status_text"]
+    # A small turn is not announced.
+    bridge, driver, clock = make_bridge()
+    bridge.handle(Message("/target", (0, -65, 40, 10)))
+    assert not any("turns" in m.args[0] for m in bridge.status_updates())

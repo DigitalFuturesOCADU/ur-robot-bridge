@@ -41,7 +41,7 @@ Modules, roughly:
 | `watchdog.py` | Stop motion when targets stop arriving |
 | `modes/follow.py` | Target following |
 | `modes/clips.py` | Record and play clips and poses |
-| `touch.py` | Turn force readings into push, tap, and lean events |
+| `touch.py` | Turn force readings into push, tap, and lean events (planned, not built) |
 | `driver/ur.py` | The only module that imports `ur_rtde` |
 | `driver/fake.py` | In-memory robot for tests and offline UI work |
 | `web/` | Status window HTML, CSS, JS |
@@ -98,8 +98,10 @@ How follow mode treats each target:
 - **First target, or the first after a stop.** If it is within the step limit of the current TCP position, following starts. If it is further, the arm moves to it at the approach speed, and switches to normal speed once it is within the step limit. A target that keeps moving faster than the approach speed is never reached, so the arm keeps approaching slowly. The sender should hold still until the window says Following.
 - **Tool outside the box.** Motion only starts from inside the box. If the tool is outside it, the bridge stops and latches with a message to move the tool inside with the teach pendant.
 - **While following.** The step is measured against the last accepted target. A larger jump is rejected and counted in the window. Rejected targets do not feed the watchdog, so a sender that jumps and stays away stops the arm, and its next target starts a slow approach.
-- **Watchdog stop.** Motion stops. The next target starts following again, using the rule for a first target.
+- **Watchdog stop (Paused).** Motion stops without latching and the mode becomes `paused`. The window shows it in amber, since the arm moves again by itself when the next target arrives, using the rule for a first target. In all UI text and docs, "Stopped" needs Resume and "Paused" carries on by itself.
+- **Turning at the start.** When following starts with the tool more than 15° from the orientation the target asks for, for example after freedrive or the pendant left it turned, the bridge says so once ("The tool turns 40° to its resting angle first, over a few seconds"), and the status text shows how far it has left to turn.
 - **Explicit stop.** `/stop`, the window's Stop button, a protective stop, or a lost connection stop motion and latch. Targets are ignored until `/resume` or the window's Resume button. A protective stop must also be cleared on the pendant first.
+- **Who can clear a stop (decided, not built yet).** A stop from `/stop` can be cleared by a sender's `/resume`. A stop from the window (button, Space or Escape), a protective stop, a lost connection, an internal error, or a gate refusal can only be cleared by the window's Resume button. The sender gets `/status Stopped at the window. Resume there.`
 
 Every setpoint sent to the driver passes a final gate in `limits.py`. It checks the box, finite values, and the linear and angular speed and acceleration between setpoints. A failure there is a bug, so the gate stops the arm and latches.
 
@@ -111,6 +113,7 @@ A clip is joint positions sampled at 125 Hz while the arm moved, plus the TCP po
 - **Checks.** On save and again before playing, every sample must be inside the box, within joint range, recorded with the config's TCP, and consistent with the bridge's UR10e model (within 10 mm). A file that fails, for example because it was edited, is refused with the time of the first bad sample.
 - **Joint setpoints and the gate.** The gate computes the TCP for each joint setpoint with the UR10e's nominal DH parameters, and checks it against the box and the TCP speed, acceleration, and angular caps. It also caps each joint's speed and acceleration. Before any joint motion the gate compares its model with the robot's own TCP pose and refuses if they differ by more than 10 mm. In URSim they agree to well under a micron. **(to test)** on a calibrated UR10e.
 - **Planning.** Before a clip plays, every setpoint is computed and run through the gate's own checks. A clip that would go over a cap is slowed as a whole, which keeps its shape. The window and `/status` say which cap slowed it. Playback eases in and out over 0.5 s. The noise in hand-guided recordings is smoothed over 60 ms.
+- **Saving a pose.** A pose is the bridge's saved waypoint. Save pose keeps where the arm is now. If the tool is turned or tilted past the `/target` limits, the save still works and says so, since the next `/target` turns the tool back within them.
 - **Getting to the start.** Playback waits for the arm to be still, then moves to the clip's first joint positions at the approach share of the joint speed cap, with the tool at no more than the approach speed. If that move would leave the box, the clip is refused.
 - **Who has the arm.** One mode moves the arm at a time. `/clip/play` while following ends following without a stop. Targets are ignored while a clip plays. When the clip ends, the next target starts following with the usual first-target rule. `/clip/stop` stops and holds without latching. `/stop` latches as always.
 
@@ -140,7 +143,7 @@ Two variants could follow if students need them. `/aim x y z lx ly lz` would fix
 
 Chosen by the maintainer. Everything people see or write uses centimetres and degrees. The code stays in metres and radians, matching `ur_rtde`, and converts once at each boundary.
 
-- **Messages.** `/target x y z` is in centimetres in the robot base frame, the same coordinates the pendant shows, so `/target 0 -65 40` is 65 cm out from the base and 40 cm up. It replaces 0 to 1 in the box. Targets outside the box are clamped as now. `/state` reports the tool in the same centimetres. Look points, look distances and object lengths are centimetres too. Angles stay in degrees.
+- **Messages.** `/target x y z` is in centimetres in the robot base frame, the same axes and origin as the pendant's Base view, which shows millimetres. So `/target 0 -65 40` is 65 cm out from the base and 40 cm up. It replaces 0 to 1 in the box. Targets outside the box are clamped as now. `/state` reports the tool in the same centimetres. Look points, look distances and object lengths are centimetres too. Angles stay in degrees.
 - **The window** shows centimetres, including the box's corners, so students can see the numbers to send.
 - **The config file** is in centimetres, centimetres per second and degrees: `box_min = [-40, -90, 15]`, `max_speed = 25`, `max_yaw = 90`. A config written in metres would put the box within a few centimetres of the base, so loading refuses one whose box is smaller than 10 cm on any side, and says the units changed.
 - **Inside.** Clip files and `/status` JSON stay in metres and radians. They are files and data for the bridge, not for people to type. `units.py` holds the conversions, used by message parsing, config loading and status text.
@@ -162,7 +165,7 @@ Draft. Names and ranges are placeholders. OSC and WebSocket carry the same messa
 | In | `/resume` | | Clear a latched stop |
 | Out | `/state` | x y z (cm, base frame), mode, busy, yaw, tilt_x, tilt_y (degrees) | Current tool position, status and angle |
 | Out | `/gripper/state` | amount (0 open, 1 closed), holding, moving, ready (each 0 or 1) | Gripper fingers. Sent with `/state` when a gripper answers |
-| Out | `/touch` | kind, force (N) | push, tap, or lean |
+| Out | `/touch` | kind, force (N) | push, tap, or lean (planned, not built) |
 | Out | `/status` | text | Connection, protective stop, errors |
 
 Each bridge drives one arm, so addresses carry no arm name.
@@ -199,14 +202,14 @@ Lessons from PrimusV3, where a Python server and separate browser windows had se
 - The window is a page served by the bridge at `/`, polling `/status` ten times a second. It shows the target (sim or robot) and address, connection state, robot mode and safety status, the status line, a 3D view (below), incoming message rate, WebSocket senders, clamping and rejection counts, the servo loop, config warnings, a gripper card (state, opening, Open, Close, a Close to slider, and Activate when needed), and a large Stop button. Space or Escape also press Stop. Resume is enabled only while stopped.
 - The 3D view draws the arm from its joint positions, the workspace box, the table with a 10 cm grid, and the base axes. It shows the tool with its recent path, the latest target, where a clamped target was sent from, the clip's planned path while one plays, and drop lines to the table for height. Drag turns it, scroll zooms, and Top, Front and Side give flat views for reading positions. It is a plain canvas with no 3D library. `/status` carries `arm` (base, joints, flange and TCP points from the bridge's UR10e model), `target` (as sent, as accepted, the filtered goal, and its age) and the planned clip path.
 - The filter can be tuned from the window while running. Changes are not saved. The window shows the `[filter]` lines to paste into the config.
-- The window's Clips card records, saves, discards, saves poses, and plays saved clips with a speed slider. It shows the clips folder. While typing a name, Space types a space; Escape still stops.
+- The window's Poses and clips card records, saves, discards, saves poses, and plays saved clips with a speed slider. It shows the clips folder. While typing a name, Space types a space; Escape still stops.
 - The page and its files are sent with `Cache-Control: no-cache`, so a browser or the window never runs an old page against a newer bridge.
 - The window's buttons use POST requests under `/api/`. Only the bridge's own page, or programs that send no Origin header, may use them, and each request needs an `X-Bridge-Control` header. A page on another site, or a student's page on another localhost port, cannot stop, resume, retune or quit the bridge. Senders use `/stop` and `/resume` messages instead.
 - The safety checksum is not available over RTDE, so the window does not show it. Check it on the pendant.
 
 ## 7. Config file
 
-TOML, one file per arm, readable and diffable. It doubles as the record of each arm's bridge settings. Whether students may edit it is a course policy decision. Example shape:
+TOML, one file per arm, readable and diffable. It doubles as the record of each arm's bridge settings. Students do not edit it (maintainer's decision), so the resting orientation and the box values stay out of student material. The window shows the box corners in centimetres for them. Example shape:
 
 ```toml
 [robot]
@@ -295,6 +298,11 @@ allowed_origins = []      # extra web pages allowed to open a WebSocket
 - ~~One fixed tool orientation, or allow orientation targets later.~~ `/target` takes yaw and tilt in degrees. Looking is planned in section 4b.
 - ~~Looking: how far may the tool turn from its resting orientation?~~ 90°, set by the maintainer, so the arm can point sideways at people. A new limit for looking. The `/target` tilt limit stays 30°.
 - ~~Looking: metres or centimetres?~~ Centimetres, and everything people see or write moves to centimetres. See section 4c.
+- ~~Should `/move` run to its end after the sender goes quiet?~~ Yes, as `/pose` does, with `/stop`, the window's Stop and the robot-side watchdog still in force. Decided by the maintainer; `/move` is not built yet.
+- ~~Who may clear a stop pressed at the window or by the robot?~~ Only the window. See section 4.
+- ~~Which orientation does the window's pendant readout use?~~ The rotation vector RX RY RZ in degrees, unless the lab pendants are set to something else.
+- Does the pendant's speed slider scale `servoL` and `servoJ` from `ur_rtde`? **(to test on the arm)**
+- Can students jog from the pendant's Move screen while the bridge holds the control connection, then Save pose in the window? **(to test in URSim, then on the arm)**
 - Licence (MIT would match `ur_rtde`).
 - ~~Is every corner of the example box reachable with the tool pointing down?~~ Not with the top at 0.8. URSim's inverse kinematics found no solution at y = -0.9 above z = 0.695 at the side corners. The top is now 0.65, which keeps the full table area and leaves about 45 mm of margin below that limit.
-- Wrist 3 can wind toward its joint limit. Starting the bridge with the tool turned half a turn from the config orientation makes it turn half a turn, and repeated runs in URSim wound wrist 3 to 360° and a protective stop (C150A0). Start each session with wrist 3 near 0°. A start-up check could warn about this.
+- Wrist 3 can wind toward its joint limit. Starting the bridge with the tool turned half a turn from the config orientation makes it turn half a turn, and repeated runs in URSim wound wrist 3 to 360° and a protective stop (C150A0). Start each session with wrist 3 near 0°. The bridge now warns at start-up when wrist 3 is more than 180° from 0°.

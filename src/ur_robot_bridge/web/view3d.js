@@ -226,14 +226,14 @@ const View3D = (() => {
     if (tool) grounded(P, tool, tz, colors.tool);
     if (target && targetAlpha > 0 && target.accepted) grounded(P, target.accepted, tz, colors.target, targetAlpha);
 
-    // The planned tool path of a clip, start to end.
-    const path = data.clipPath;
+    // The planned tool path of a clip, or the straight line of a /move, start to end.
+    const path = data.clipPath || data.movePath;
     if (path && path.length > 1) {
       poly(P, path, { stroke: colors.path, width: 2, alpha: 0.8, dash: [6, 4] });
       dotAt(P, path[path.length - 1], 0.01, colors.path, { ring: true });
       const end = path[path.length - 1];
       const apart = !tool || Math.hypot(P(end)[0] - P(tool)[0], P(end)[1] - P(tool)[1]) > 30;
-      if (apart) label(P, end, "clip end", colors.path);
+      if (apart) label(P, end, data.clipPath ? "clip end" : "move end", colors.path);
     }
 
     // Recent tool path, fading with age.
@@ -359,6 +359,7 @@ const View3D = (() => {
         axes: s.axes,
         target: s.target,
         clipPath: s.clips && s.clips.playing ? s.clips.playing.path : null,
+        movePath: s.move ? [s.move.from, s.move.to] : null,
       };
       const t = performance.now() / 1000;
       if (s.position) {

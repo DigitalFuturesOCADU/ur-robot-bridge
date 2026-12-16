@@ -226,10 +226,11 @@ function render(s) {
   if (s.latched && s.sender_can_resume) detail = "A sender sent /stop. Targets are ignored until you press Resume or the sender sends /resume.";
   else if (s.latched) detail = "Targets are ignored until you press Resume. Only this window can clear this stop.";
   else if (s.mode === "approach") detail = "The sender should hold still until this says Following.";
+  else if (s.mode === "move") detail = "Going to one point in a straight line, then stopping there. Stop halts it.";
   else if (s.mode === "clip") detail = "Targets are ignored while a clip plays. Send /clip/stop to stop it.";
   else if (s.mode === "record") detail = "Freedrive is on. Guide the arm by hand, then Save or Discard.";
   else if (s.mode === "paused") detail = "The sender went quiet. The arm moves again by itself when targets come back. Press Stop to keep it still.";
-  else if (s.mode === "idle") detail = "Send /target messages to move the arm.";
+  else if (s.mode === "idle") detail = "Send /move x y z to go to a point, or stream /target x y z to follow.";
   setText("status-detail", detail);
   $("resume").disabled = !s.latched;
 
@@ -254,6 +255,7 @@ function render(s) {
   setText("rate", `${rate < 0.5 ? 0 : Math.round(rate)} /s`);
 
   const t = s.targets;
+  setText("moves", t.moves);
   setText("accepted", t.accepted);
   setText("clamped", t.clamped);
   setText("rejected", t.rejected);
@@ -298,7 +300,7 @@ function renderPosition(s) {
     setText("position", `Tool   x ${cm(x)}  y ${cm(y)}  z ${cm(z)}${angleText(s.angles)}`);
   }
   const w = s.workspace;
-  setText("box-readout", `Box from [${cmList(w.min)}] to [${cmList(w.max)}] cm. Send /target x y z in cm.`);
+  setText("box-readout", `Box from [${cmList(w.min)}] to [${cmList(w.max)}] cm. Send /move x y z in cm to go to a point, or stream /target x y z.`);
   const t = s.target;
   let text = "Target -";
   if (t && t.age < 5) {

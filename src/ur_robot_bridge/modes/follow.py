@@ -1,9 +1,13 @@
-"""Target following.
+"""Target following, and one-shot moves.
 
 Targets arrive at the sender's rate through on_target(). The servo loop calls
 tick() once per servo period. Each tick moves a setpoint toward the filtered
 target with capped speed and acceleration, and sends it through the motion
 gate. Times are seconds from a monotonic clock, passed in by the caller.
+
+A move (on_move) is the step before streaming: one point, reached in a
+straight line and then held, like a MoveL on the pendant. It uses the same
+profile and gate as following, and does not need the sender to keep sending.
 """
 
 from __future__ import annotations
@@ -25,10 +29,18 @@ class FollowState(Enum):
     PAUSED = "paused"  # targets stopped; the next one moves the arm again, like idle
     APPROACH = "approach"
     FOLLOW = "follow"
+    MOVE = "move"  # a one-shot /move, which ends by itself on arrival
 
     @property
     def moving(self) -> bool:
-        return self in (FollowState.APPROACH, FollowState.FOLLOW)
+        return self in (FollowState.APPROACH, FollowState.FOLLOW, FollowState.MOVE)
+
+
+# A move has arrived when the setpoint is this close to the goal and this slow,
+# and the tool has finished turning.
+ARRIVED_M = 1e-5
+ARRIVED_M_S = 1e-4
+ARRIVED_RAD = 1e-3
 
 
 # A turn larger than this at the start of a run is announced, since the wrist
@@ -42,6 +54,7 @@ class FollowStats:
     rejected: int = 0
     clamped: int = 0
     ignored: int = 0
+    moves: int = 0
     last_reject_reason: str = ""
 
 
@@ -66,6 +79,11 @@ class FollowMode:
         self.turn_notice: str | None = None
         # The latest tool angles (yaw, tilt_x, tilt_y) as sent and as used, in radians.
         self.last_angles: tuple[Vec3, Vec3] = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+        # A move in progress: where it started, and its speed in m/s.
+        self.move_from: Vec3 | None = None
+        self.move_speed = 0.0
+        # Set for the bridge to report once: a move arrived, or targets took it over.
+        self.move_event: str | None = None
 
     @property
     def workspace(self):
@@ -108,19 +126,18 @@ class FollowMode:
 
         if not self.state.moving:
             try:
-                start = self._gate.begin()
+                self._start_run(held, angles is not None)
             except MotionRefused as e:
                 self._to_idle()
                 self.stats.ignored += 1
                 return TargetCheck(Verdict.IGNORED, reason=str(e))
-            self._profile.reset(start[0])
-            self._turn.reset(start[1])
-            self._filter.reset()
             self.state = FollowState.FOLLOW if check.verdict is Verdict.FOLLOW else FollowState.APPROACH
-            turn = angle_between(start[1], tool_orientation(self._base_orientation, *held))
-            if turn > TURN_NOTICE:
-                to = "the angle sent" if angles is not None else "its resting angle"
-                self.turn_notice = f"The tool turns {math.degrees(turn):.0f}° to {to} first, over a few seconds"
+        elif self.state is FollowState.MOVE:
+            # Targets take over from a move, carrying on from where the arm is.
+            self._filter.reset()
+            self.move_from = None
+            self.move_event = "The move gave way to /target messages"
+            self.state = FollowState.FOLLOW if check.verdict is Verdict.FOLLOW else FollowState.APPROACH
 
         assert check.point is not None
         self.stats.accepted += 1
@@ -132,9 +149,66 @@ class FollowMode:
         self._watchdog.feed(now)
         return check
 
+    def _start_run(self, held: Vec3, angles_sent: bool) -> None:
+        """Begin a run of setpoints from where the tool is. Raises MotionRefused."""
+        start = self._gate.begin()
+        self._profile.reset(start[0])
+        self._turn.reset(start[1])
+        self._filter.reset()
+        turn = angle_between(start[1], tool_orientation(self._base_orientation, *held))
+        if turn > TURN_NOTICE:
+            to = "the angle sent" if angles_sent else "its resting angle"
+            self.turn_notice = f"The tool turns {math.degrees(turn):.0f}° to {to} first, over a few seconds"
+
+    def on_move(self, point: Vec3, now: float, angles: Vec3 | None = None, speed: float | None = None) -> tuple[bool, str]:
+        """Go to one point in metres and stop there. Returns (accepted, text).
+
+        Angles work as for on_target. Speed is a fraction of max_speed, above 0
+        and at most 1; without it the move runs at the approach speed. A move
+        has no step limit and no sender watchdog: it is one deliberate point,
+        and it ends by itself when the tool arrives.
+        """
+        if self._gate.latched:
+            self.stats.ignored += 1
+            return False, f"Stopped: {self._gate.latch_reason}"
+        goal, clamped = self.workspace.clamp(point)
+        held, angles_clamped = self.clamp_angles(angles)
+        self.last_target = (tuple(point), goal, now)  # type: ignore[assignment]
+        self.last_angles = (tuple(angles) if angles is not None else held, held)  # type: ignore[assignment]
+        if not self.state.moving:
+            try:
+                self._start_run(held, angles is not None)
+            except MotionRefused as e:
+                self._to_idle()
+                self.stats.ignored += 1
+                return False, str(e)
+        else:
+            self._watchdog.disarm()  # a move ends following; it does not need targets
+        self.state = FollowState.MOVE
+        self.move_from = self._profile.position
+        self.move_speed = self._limits.approach_speed if speed is None else speed * self._limits.max_speed
+        self._last_accepted = None
+        self._goal = goal
+        self._orientation_goal = tool_orientation(self._base_orientation, *held)
+        self.stats.moves += 1
+        if clamped or angles_clamped:
+            self.stats.clamped += 1
+        text = f"Moving to {_cm(goal)} cm at {self.move_speed * 100:.0f} cm/s"
+        if clamped:
+            text += f", held to the box from {_cm(point)} cm"
+            if self.workspace.contains(tuple(v / 10 for v in point), tol=0.02):
+                # Divided by 10 it would be inside: likely copied from the pendant, which shows mm.
+                text += ". Was this in millimetres? The bridge uses centimetres"
+        if angles_clamped:
+            text += f", tool angles held to {', '.join(f'{math.degrees(a):.0f}°' for a in held)}"
+        return True, text
+
     def tick(self, now: float) -> None:
         """Advance one servo period."""
         if not self.state.moving or self._goal is None:
+            return
+        if self.state is FollowState.MOVE:
+            self._tick_move()
             return
         if self._watchdog.expired(now):
             self._gate.stop("No targets for the watchdog timeout", latch=False)
@@ -151,6 +225,30 @@ class FollowMode:
             return
         if self.state is FollowState.APPROACH and dist(setpoint, self._goal) <= self._limits.max_step:
             self.state = FollowState.FOLLOW
+
+    def _tick_move(self) -> None:
+        assert self._goal is not None
+        setpoint = self._profile.step(self._goal, self.move_speed, self._gate.dt)
+        orientation = self._turn.step(self._orientation_goal, self._limits.max_angular_speed, self._gate.dt)
+        try:
+            self._gate.servo_to(setpoint, orientation)
+        except MotionRefused:
+            self._to_idle()
+            return
+        if (
+            dist(setpoint, self._goal) <= ARRIVED_M
+            and max(abs(v) for v in self._profile.velocity) <= ARRIVED_M_S
+            and angle_between(orientation, self._orientation_goal) <= ARRIVED_RAD
+        ):
+            self.move_event = f"Arrived at {_cm(self._goal)} cm"
+            self._gate.finish()
+            self._to_idle()
+
+    def move_text(self) -> str:
+        if self.state is not FollowState.MOVE or self._goal is None:
+            return ""
+        left = dist(self._profile.position, self._goal)
+        return f"Moving to {_cm(self._goal)} cm at {self.move_speed * 100:.0f} cm/s, {left * 100:.1f} cm to go"
 
     def turn_left(self) -> float:
         """How far the tool still has to turn to its goal orientation, in radians."""
@@ -183,8 +281,13 @@ class FollowMode:
 
     def _to_idle(self) -> None:
         self.state = FollowState.IDLE
+        self.move_from = None
         self._orientation_goal = self._base_orientation
         self._last_accepted = None
         self._goal = None
         self._watchdog.disarm()
         self._filter.reset()
+
+
+def _cm(p: Vec3) -> str:
+    return "[" + ", ".join(f"{v * 100:.1f}" for v in p) + "]"

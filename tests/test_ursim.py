@@ -222,6 +222,23 @@ def test_save_a_pose_and_go_back_to_it(bridge):
     _no_protective_stop(bridge)
 
 
+def test_one_move_goes_there_with_no_more_messages(bridge):
+    """/move: one message, then nothing. The arm arrives and holds, no pause."""
+    here = _pose(bridge)[:3]
+    box = bridge.gate.workspace
+    goal = (max(box.min[0], here[0] - 0.08), here[1], min(box.max[2], here[2] + 0.03))
+    reply = bridge.handle(Message("/move", [v * 100 for v in goal]))
+    assert reply.args[0].startswith("Moving to")
+    end = time.monotonic() + 15
+    while bridge.mode == "move" and time.monotonic() < end:
+        time.sleep(0.05)
+    assert bridge.mode == "idle"
+    time.sleep(0.5)
+    assert math.dist(_pose(bridge)[:3], goal) < 0.002
+    assert bridge.gate.stop_count == 0  # never paused or stopped
+    _no_protective_stop(bridge)
+
+
 def test_tool_angles_on_ursim(bridge):
     """Turn and tilt from /target reach the robot within the caps."""
     from ur_robot_bridge.rotation import quat_from_rotvec, tool_angles

@@ -57,13 +57,15 @@ uv run ur-robot-bridge --config config/arm-a.example.toml --fake --no-window   #
 
 Only one bridge runs per laptop. A second one explains why it will not start.
 
-Units: positions are centimetres in the robot's base frame, the same axes and origin as the pendant's Base view, and angles are degrees. The pendant shows millimetres, so divide its numbers by 10. `/target 0 -65 40` puts the gripper tip 65 cm out from the base and 40 cm up. The window shows the box's corners under the 3D view. The config file uses centimetres and degrees too.
+Units: positions are centimetres in the robot's base frame, the same axes and origin as the pendant's Base view, and angles are degrees. The pendant shows millimetres, so divide its numbers by 10. `/move 0 -65 40` moves the gripper tip to 65 cm out from the base and 40 cm up, in a straight line, and stops there.
+
+Two ways to move: `/move x y z` goes to one point and stops, like a MoveL on the pendant. It runs at 5 cm/s unless a speed share follows, as in `/move 0 -65 40 0 0.5` (yaw 0, half the speed cap), and replies `Arrived` when it gets there. `/target x y z` is for streaming: send it many times a second and the tool follows. If targets stop, the arm pauses. The window shows the box's corners under the 3D view. The config file uses centimetres and degrees too.
 
 Tool angle: add degrees after x y z. `/target 0 -65 40 45` turns the tool 45° around the vertical, and `/target 0 -65 40 45 10 -15` also tilts it 10° about x and -15° about y. Leave them out to keep the tool in its configured orientation. Yaw is held to 90° and tilt to 30° either way unless the config says otherwise.
 
 Gripper: `/gripper/open`, `/gripper/close`, or `/gripper 0.4` to close it 40%. Optional speed and force follow, each 0 to 1 of the config's caps, as in `/gripper/close 0.3 0.5`. The bridge sends `/gripper/state amount holding moving ready`. Senders are ignored while the arm is stopped. The window's Gripper card works at any time. Activate the gripper from the window or the pendant after power-up.
 
-Poses and clips: a pose is a saved waypoint. In the window's Poses and clips card, type a name, press Record by hand (freedrive) or Record from targets, then Save. Save pose keeps where the arm is now. Senders play clips with `/clip/play wave 0.5` and go to poses with `/pose home`. Files go in `~/Documents/ur-robot-bridge/clips/<arm name>` unless the config's `[clips]` section says otherwise.
+Poses and clips: a pose is a saved waypoint. In the window's Poses and clips card, type a name, press Record by hand (freedrive) or Record from targets, then Save. Save pose keeps where the arm is now. Senders play clips with `/clip/play wave 0.5` and go to a pose with `/pose home`, or faster with `/pose home 0.5`. Files go in `~/Documents/ur-robot-bridge/clips/<arm name>` unless the config's `[clips]` section says otherwise.
 
 ### URSim
 

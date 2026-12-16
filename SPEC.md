@@ -100,6 +100,7 @@ How follow mode treats each target:
 - **While following.** The step is measured against the last accepted target. A larger jump is rejected and counted in the window. Rejected targets do not feed the watchdog, so a sender that jumps and stays away stops the arm, and its next target starts a slow approach.
 - **Watchdog stop (Paused).** Motion stops without latching and the mode becomes `paused`. The window shows it in amber, since the arm moves again by itself when the next target arrives, using the rule for a first target. In all UI text and docs, "Stopped" needs Resume and "Paused" carries on by itself.
 - **Turning at the start.** When following starts with the tool more than 15° from the orientation the target asks for, for example after freedrive or the pendant left it turned, the bridge says so once ("The tool turns 40° to its resting angle first, over a few seconds"), and the status text shows how far it has left to turn.
+- **One point (`/move`).** The step between the pendant and streaming. `/move x y z` goes to one point in a straight line and stops there, like a MoveL. It uses follow mode's motion profile, box braking and the gate, so the same caps apply. The point is held to the box, and so are the angles. It runs at the approach speed (5 cm/s) unless the message gives a speed, a share of `max_speed`. It has no step limit, since it is one deliberate point at a known speed, and no sender watchdog, since it ends by itself. The reply is `Moving to [x, y, z] cm at 5 cm/s`, adding "held to the box" and a millimetre hint when the point was outside it. `/status` then reports `Arrived at [x, y, z] cm`. The 3D view draws the line while it moves. A new `/move` replaces the goal. A `/target` takes over from a move, with the usual first-target rule measured from the tool, and a `/move` ends following. `/move` is refused while a clip plays or a recording by hand is on. Stopping ends the move, and resuming does not carry it on.
 - **Explicit stop.** `/stop`, the window's Stop button, a protective stop, or a lost connection stop motion and latch. Targets are ignored until the stop is cleared. A protective stop must also be cleared on the pendant first.
 - **Who can clear a stop.** Chosen by the maintainer. A stop from a sender's `/stop` can be cleared by a sender's `/resume` or the window's Resume button. A stop from the window (button, Space or Escape), a protective stop, a lost connection, an internal error, or a gate refusal can only be cleared by the window's Resume button. A sender's `/resume` then gets `/status Cannot resume: Stopped at the window or by the robot (reason). Resume there`. If both kinds of stop happen before a resume, the window has to clear it.
 
@@ -155,10 +156,11 @@ Draft. Names and ranges are placeholders. OSC and WebSocket carry the same messa
 
 | Direction | Address | Args | Meaning |
 |---|---|---|---|
+| In | `/move` | x y z in cm, then optionally yaw, or yaw tilt_x tilt_y, in degrees, then optionally a speed (above 0, up to 1 of the speed cap) | Go to one point in a straight line and stop there, like a MoveL. Default speed is the approach speed, 5 cm/s |
 | In | `/target` | x y z in cm in the robot base frame, then optionally yaw, or yaw tilt_x tilt_y, in degrees | Tool position, clamped to the workspace box, and its angle. Without angles the tool keeps the configured orientation |
 | In | `/gripper` | amount (0 open, 1 closed), optional speed and force (each 0 to 1 of the configured caps, default 1) | Move the gripper fingers |
 | In | `/gripper/open`, `/gripper/close` | optional speed and force (0 to 1) | Open or close fully |
-| In | `/pose` | name | Move slowly to a saved pose |
+| In | `/pose` | name, optional speed (above 0, up to 1 of the speed caps) | Move to a saved pose in joint space, like a MoveJ. Default is the approach speed |
 | In | `/clip/play` | name, optional speed (above 0, up to 1, default 1) | Play a saved clip at that fraction of recorded speed |
 | In | `/clip/stop` | | Stop and hold |
 | In | `/stop` | | Stop all motion and latch |
@@ -299,7 +301,7 @@ allowed_origins = []      # extra web pages allowed to open a WebSocket
 - ~~One fixed tool orientation, or allow orientation targets later.~~ `/target` takes yaw and tilt in degrees. Looking is planned in section 4b.
 - ~~Looking: how far may the tool turn from its resting orientation?~~ 90°, set by the maintainer, so the arm can point sideways at people. A new limit for looking. The `/target` tilt limit stays 30°.
 - ~~Looking: metres or centimetres?~~ Centimetres, and everything people see or write moves to centimetres. See section 4c.
-- ~~Should `/move` run to its end after the sender goes quiet?~~ Yes, as `/pose` does, with `/stop`, the window's Stop and the robot-side watchdog still in force. Decided by the maintainer; `/move` is not built yet.
+- ~~Should `/move` run to its end after the sender goes quiet?~~ Yes, as `/pose` does, with `/stop`, the window's Stop and the robot-side watchdog still in force. Decided by the maintainer. See section 4.
 - ~~Who may clear a stop pressed at the window or by the robot?~~ Only the window. See section 4.
 - ~~Which orientation does the window's pendant readout use?~~ The rotation vector RX RY RZ in degrees, unless the lab pendants are set to something else.
 - Does the pendant's speed slider scale `servoL` and `servoJ` from `ur_rtde`? **(to test on the arm)**

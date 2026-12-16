@@ -31,6 +31,7 @@ from .messages import (
     Gripper,
     Message,
     MessageError,
+    Move,
     Pose,
     Resume,
     Stop,
@@ -155,8 +156,19 @@ class Bridge:
                     return status_message("No clip is playing")
                 case ClipPlay(name, speed):
                     return self._play(name, speed, pose_only=False)
-                case Pose(name):
-                    return self._play(name, 1.0, pose_only=True)
+                case Move(point, angles, speed):
+                    if self.player.active:
+                        return status_message("Error: a clip is playing. Send /clip/stop, then /move")
+                    if self._freedrive_recording():
+                        return status_message("Error: recording by hand. Save or discard the recording first")
+                    ok, text = self.follow.on_move(point, self._clock(), angles, speed)
+                    if self.follow.turn_notice:
+                        self._event(self.follow.turn_notice)
+                        self.follow.turn_notice = None
+                    return status_message(text if ok else f"Cannot move: {text}")
+                case Pose(name, speed):
+                    approach = None if speed is None else speed * self.config.limits.max_speed
+                    return self._play(name, 1.0, pose_only=True, approach_speed=approach)
                 case Gripper(closed, speed, force):
                     return self._gripper_move(closed, speed, force, from_window=False)
         return None
@@ -188,7 +200,7 @@ class Bridge:
         with self._lock:
             return "Clip stopped" if self.player.stop("Clip stopped") else "No clip is playing"
 
-    def _play(self, name: str, speed: float, *, pose_only: bool) -> Message:
+    def _play(self, name: str, speed: float, *, pose_only: bool, approach_speed: float | None = None) -> Message:
         if self.recorder.active:
             return status_message("Error: recording. Save or discard the recording first")
         if not 0.0 < speed <= 1.0:
@@ -200,7 +212,7 @@ class Bridge:
             if self.player.active:
                 self.player.stop("Another clip started")
             self.follow.release()
-            return status_message(self.player.play(name, speed, pose_only=pose_only))
+            return status_message(self.player.play(name, speed, pose_only=pose_only, approach_speed=approach_speed))
         except ClipError as e:
             return status_message(f"Error: {e}")
 
@@ -297,6 +309,9 @@ class Bridge:
     def tick(self) -> None:
         with self._lock:
             self.follow.tick(self._clock())
+            if self.follow.move_event:
+                self._event(self.follow.move_event)
+                self.follow.move_event = None
             self.player.tick()
             self.recorder.tick()
             self.gate.keepalive()
@@ -399,7 +414,8 @@ class Bridge:
                 },
                 "mode": self.mode,
                 "status_text": self._status_text(),
-                "busy": self.follow.state is FollowState.APPROACH or self.player.active,
+                "busy": self.follow.state in (FollowState.APPROACH, FollowState.MOVE) or self.player.active,
+                "move": self._move_info(),
                 "workspace": {
                     "min": list(self.config.limits.box_min),
                     "max": list(self.config.limits.box_max),
@@ -420,6 +436,7 @@ class Bridge:
                 "last_stop_reason": self.gate.last_stop_reason,
                 "targets": {
                     "accepted": stats.accepted,
+                    "moves": stats.moves,
                     "rejected": stats.rejected,
                     "clamped": stats.clamped,
                     "ignored": stats.ignored,
@@ -461,6 +478,13 @@ class Bridge:
             "max_force": cfg.max_force,
         }
 
+    def _move_info(self) -> dict[str, Any] | None:
+        """A move in progress, start and end, for drawing its straight line."""
+        start, goal = self.follow.move_from, self.follow.goal
+        if self.follow.state is not FollowState.MOVE or start is None or goal is None:
+            return None
+        return {"from": [round(v, 4) for v in start], "to": [round(v, 4) for v in goal], "speed": round(self.follow.move_speed, 4)}
+
     def _target_info(self) -> dict[str, Any] | None:
         """The latest target as sent and as accepted, and the filtered goal, for the window."""
         last = self.follow.last_target
@@ -491,7 +515,7 @@ class Bridge:
                 return f'Recording "{rec.name}" is full at {seconds:.0f} s. Save or discard it'
             how = "guide the arm by hand" if rec.freedrive else "from targets"
             return f'Recording "{rec.name}", {how}: {seconds:.1f} s'
-        text = _MODE_TEXT.get(self.mode, self.mode)
+        text = self.follow.move_text() if self.mode == "move" else _MODE_TEXT.get(self.mode, self.mode)
         turn = self.follow.turn_left()
         if turn > TURN_NOTICE:
             text += f", turning the tool ({math.degrees(turn):.0f}° to go)"
@@ -568,8 +592,8 @@ class _StatusTracker:
                 out.append(f"Paused: {snap['last_stop_reason']}")
         if snap["mode"] != self.mode:
             self.mode = snap["mode"]
-            # Clips and recording have their own events, and a pause was just reported above.
-            if self.mode not in ("clip", "record", "paused"):
+            # Clips, recording and moves have their own events, and a pause was just reported above.
+            if self.mode not in ("clip", "record", "paused", "move"):
                 out.append(_MODE_TEXT.get(self.mode, self.mode) if self.mode != "stopped" else f"Stopped: {snap['latch_reason']}")
         t = snap["targets"]
         if t["rejected"] != self.rejected:

@@ -179,6 +179,7 @@ class ClipPlayer:
         self.kind = ""
         self.requested_speed = 1.0
         self.speed = 0.0
+        self._approach_speed: float | None = None
         self.slowed_by = ""
         self._generation = 0
         self._approach: list[Joints6] = []
@@ -190,8 +191,12 @@ class ClipPlayer:
     def active(self) -> bool:
         return self.state is not PlayState.IDLE
 
-    def play(self, name: str, speed: float, *, pose_only: bool = False) -> str:
-        """Start getting ready to play. Call with the bridge lock held."""
+    def play(self, name: str, speed: float, *, pose_only: bool = False, approach_speed: float | None = None) -> str:
+        """Start getting ready to play. Call with the bridge lock held.
+
+        approach_speed is the tool speed cap, in m/s, for the move to the
+        start. None means the configured approach speed.
+        """
         name = check_name(name)
         if not self._store.exists(name):
             self._store.load(name)  # raises with the list of saved names
@@ -204,6 +209,7 @@ class ClipPlayer:
         self.requested_speed = speed
         self.speed = 0.0
         self.slowed_by = ""
+        self._approach_speed = approach_speed
         self._approach, self._play, self._index = [], [], 0
         gen = self._generation
         threading.Thread(target=self._prepare, args=(gen, name, speed, pose_only), name="clip-prepare", daemon=True).start()
@@ -274,7 +280,8 @@ class ClipPlayer:
         if self.state is PlayState.PREPARING:
             return f'Getting ready to play "{self.name}"'
         if self.state is PlayState.APPROACH:
-            return f'Moving slowly to the start of "{self.name}"'
+            how = "slowly " if self._approach_speed is None else ""
+            return f'Moving {how}to the start of "{self.name}"'
         return self._playing_text()
 
     def _playing_text(self) -> str:
@@ -299,7 +306,7 @@ class ClipPlayer:
                 here = self._wait_still(cancelled)
                 approach = plan_approach(
                     here, play.start, self._gate.new_joint_path(),
-                    self._config.limits.approach_speed, self._config.limits.max_speed, cancelled,
+                    self._approach_speed or self._config.limits.approach_speed, self._config.limits.max_speed, cancelled,
                 )
                 path = self._tool_path([here, *approach, *play.setpoints])
                 with self._lock:
@@ -316,7 +323,7 @@ class ClipPlayer:
                     self.path = path
                     self.state = PlayState.APPROACH
                     if approach:
-                        self._report(f'Moving slowly to the start of "{name}"')
+                        self._report(self.text())
                     return
             raise ClipError("The arm kept moving while the clip was being prepared")
         except (ClipError, MotionRefused) as e:

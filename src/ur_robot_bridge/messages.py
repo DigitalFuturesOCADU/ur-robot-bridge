@@ -43,8 +43,18 @@ class Target:
 
 
 @dataclass(frozen=True)
+class Move:
+    """Go to one point and stop there, like a MoveL on the pendant."""
+
+    point: tuple[float, float, float]  # metres, base frame
+    angles: tuple[float, float, float] | None = None  # as for Target
+    speed: float | None = None  # 0 to 1 of max_speed; None for the approach speed
+
+
+@dataclass(frozen=True)
 class Pose:
     name: str
+    speed: float | None = None  # 0 to 1 of max_speed; None for the approach speed
 
 
 @dataclass(frozen=True)
@@ -78,7 +88,7 @@ class Gripper:
     force: float = 1.0
 
 
-Command = Union[Target, Pose, ClipPlay, ClipStop, Stop, Resume, Gripper]
+Command = Union[Target, Move, Pose, ClipPlay, ClipStop, Stop, Resume, Gripper]
 
 
 def parse_command(msg: Message) -> Command:
@@ -95,10 +105,26 @@ def parse_command(msg: Message) -> Command:
                 degrees = values[3:] + [0.0] * (6 - len(values))
                 angles = tuple(units.rad(d) for d in degrees)
             return Target(tuple(units.m(v) for v in values[:3]), angles)  # type: ignore[arg-type]
+        case "/move":
+            # x y z, then yaw, or yaw tilt_x tilt_y, then speed. The count says which.
+            shapes = {3: (0, False), 4: (1, False), 5: (1, True), 6: (3, False), 7: (3, True)}
+            if len(a) not in shapes:
+                raise MessageError(
+                    "/move needs x y z in centimetres, then optionally yaw, or yaw tilt_x tilt_y, "
+                    "in degrees, then optionally a speed from 0 to 1"
+                )
+            values = [_number(v, "/move") for v in a]
+            n_angles, has_speed = shapes[len(a)]
+            angles = None
+            if n_angles:
+                degrees = values[3 : 3 + n_angles] + [0.0] * (3 - n_angles)
+                angles = tuple(units.rad(d) for d in degrees)
+            speed = _speed(values[-1], "/move") if has_speed else None
+            return Move(tuple(units.m(v) for v in values[:3]), angles, speed)  # type: ignore[arg-type]
         case "/pose":
-            if len(a) != 1:
-                raise MessageError("/pose needs 1 argument: the pose name")
-            return Pose(_name(a[0], "/pose"))
+            if len(a) not in (1, 2):
+                raise MessageError("/pose needs the pose name, then optionally a speed from 0 to 1")
+            return Pose(_name(a[0], "/pose"), _speed(_number(a[1], "/pose"), "/pose") if len(a) == 2 else None)
         case "/clip/play":
             if len(a) not in (1, 2):
                 raise MessageError("/clip/play needs a clip name and an optional speed from 0 to 1")
@@ -190,6 +216,12 @@ def _name(v: Any, address: str) -> str:
     if len(v) > MAX_NAME_LENGTH:
         raise MessageError(f"{address} name is longer than {MAX_NAME_LENGTH} characters")
     return v.strip()
+
+
+def _speed(v: float, address: str) -> float:
+    if not 0.0 < v <= 1.0:
+        raise MessageError(f"{address} speed must be above 0 and at most 1, a share of the speed cap")
+    return v
 
 
 def _no_args(msg: Message) -> None:

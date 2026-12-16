@@ -304,9 +304,9 @@ class Servers:
         ws = web.WebSocketResponse(max_msg_size=MAX_JSON_BYTES * 4)
         await ws.prepare(request)
         self._clients.add(ws)
-        # Tell each sender the box on connect, so sketches can map to it without copying numbers.
-        limits = self._cfg.limits
-        await ws.send_str(to_json(workspace_message(limits.box_min, limits.box_max)))
+        # Tell each sender the working area on connect, so sketches can map to it without copying numbers.
+        area = self._bridge.gate.workspace
+        await ws.send_str(to_json(workspace_message(area.min, area.max)))
         try:
             async for frame in ws:
                 if frame.type == WSMsgType.TEXT:

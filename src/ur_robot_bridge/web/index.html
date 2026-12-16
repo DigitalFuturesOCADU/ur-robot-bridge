@@ -78,6 +78,30 @@
     </section>
 
 
+    <section class="card" id="area-card">
+      <h2>Working area</h2>
+      <p class="hint">A smaller box inside the full one, for a piece that needs less room or to keep clear of something on the table. Corners in cm.</p>
+      <div class="area-grid">
+        <span></span><span class="muted">x</span><span class="muted">y</span><span class="muted">z</span>
+        <span class="muted">from</span>
+        <input id="area-x0" type="number" step="1" aria-label="from x" inputmode="decimal">
+        <input id="area-y0" type="number" step="1" aria-label="from y" inputmode="decimal">
+        <input id="area-z0" type="number" step="1" aria-label="from z" inputmode="decimal">
+        <span class="muted">to</span>
+        <input id="area-x1" type="number" step="1" aria-label="to x" inputmode="decimal">
+        <input id="area-y1" type="number" step="1" aria-label="to y" inputmode="decimal">
+        <input id="area-z1" type="number" step="1" aria-label="to z" inputmode="decimal">
+      </div>
+      <div class="clip-row">
+        <button id="area-set" type="button" class="action">Set area</button>
+        <button id="area-full" type="button" class="action">Full box</button>
+      </div>
+      <p id="area-text" class="hint"></p>
+      <p class="hint">It can never be larger than the full box from the config. Set it while the arm is still, with the tool inside.
+        Sketches can make it smaller with <span class="mono">/workspace/set</span>, but only this window makes it larger again.
+        It goes back to the full box when the bridge starts.</p>
+    </section>
+
     <section class="card" id="look-card">
       <h2>Looking</h2>
       <p class="hint">Which tool axis points at the look point of <span class="mono">/look</span>.

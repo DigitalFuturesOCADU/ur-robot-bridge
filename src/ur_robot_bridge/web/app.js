@@ -173,6 +173,39 @@ $("try-send").addEventListener("click", () => {
   if (args) control("/api/move", { args });
 });
 
+// Working area: a smaller box inside the config's box. Set through pywebview
+// only, like Resume, so only a person at the window can make it larger again.
+const areaIds = ["area-x0", "area-y0", "area-z0", "area-x1", "area-y1", "area-z1"];
+let areaTouched = false;
+areaIds.forEach((id) => $(id).addEventListener("input", () => { areaTouched = true; }));
+async function areaCall(name, ...args) {
+  const api = window.pywebview && window.pywebview.api;
+  if (!api || !api[name]) {
+    $("control-reply").textContent = "The working area is set only in the bridge's own window. Sketches use /workspace/set.";
+    return;
+  }
+  const r = await api[name](...args);
+  $("control-reply").textContent = r.status;
+  if (r.ok) areaTouched = false;
+}
+$("area-set").addEventListener("click", () => {
+  const v = areaIds.map((id) => $(id).value.trim());
+  if (v.some((x) => x === "" || !isFinite(+x))) {
+    $("control-reply").textContent = "The working area needs six numbers in cm";
+    return;
+  }
+  areaCall("set_working_area", v.map(Number));
+});
+$("area-full").addEventListener("click", () => areaCall("full_working_area"));
+function renderArea(w) {
+  const editing = areaTouched || areaIds.includes(document.activeElement && document.activeElement.id);
+  if (!editing) [...w.min, ...w.max].forEach((v, i) => ($(areaIds[i]).value = one(v * 100)));
+  const full = w.full;
+  setText("area-text", w.is_full
+    ? "The working area is the full box."
+    : `Smaller than the full box, which runs from [${cmList(full.min)}] to [${cmList(full.max)}] cm.`);
+}
+
 // Looking: the look axis and the held object's length.
 let lookAxis = null;
 let lookLengthTouched = false;
@@ -433,7 +466,9 @@ function renderPosition(s) {
   setText("pendant-readout", pendantText(s.pose));
   lastTool = s.position;
   const w = s.workspace;
-  setText("box-readout", `Box from [${cmList(w.min)}] to [${cmList(w.max)}] cm. Send /move x y z in cm to go to a point, or stream /target x y z.`);
+  const what = w.is_full ? "Box" : "Working area";
+  setText("box-readout", `${what} from [${cmList(w.min)}] to [${cmList(w.max)}] cm. Send /move x y z in cm to go to a point, or stream /target x y z.`);
+  renderArea(w);
   const t = s.target;
   let text = "Target -";
   if (t && t.age < 5) {

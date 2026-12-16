@@ -393,6 +393,29 @@ def test_a_held_object_stays_in_the_box_on_ursim(bridge):
     _no_protective_stop(bridge)
 
 
+def test_a_smaller_working_area_holds_the_robot_in(bridge):
+    here = _pose(bridge)[:3]
+    lo = (here[0] - 0.1, here[1] - 0.1, here[2] - 0.1)
+    hi = (here[0] + 0.05, here[1] + 0.1, here[2] + 0.1)
+    corners = [v * 100 for v in (*lo, *hi)]
+    reply = bridge.handle(Message("/workspace/set", corners))
+    assert reply.address == "/workspace", reply.args
+    farthest = [-1.0]
+
+    def watch():
+        farthest[0] = max(farthest[0], _pose(bridge)[0] - hi[0])
+
+    end = time.monotonic() + 8
+    while time.monotonic() < end:
+        _target(bridge, here[0] + 0.3, here[1], here[2])  # 30 cm along x, past the area
+        watch()
+        time.sleep(1 / 60)
+    assert _pose(bridge)[0] == pytest.approx(hi[0], abs=0.003)
+    assert farthest[0] < 0.003  # the robot trails its setpoints by a little
+    assert not bridge.gate.latched
+    _no_protective_stop(bridge)
+
+
 def test_gripper_urcap_answers_without_a_gripper(config):
     """URSim runs the Robotiq URCap, but has no gripper to drive. The bridge
     connects, reports that, and sends no moves. Moves need a hardware check."""

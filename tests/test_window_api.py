@@ -182,13 +182,13 @@ def test_clip_buttons_record_save_and_play():
     asyncio.run(go())
 
 
-def test_the_window_api_exposes_only_resume():
+def test_the_window_api_exposes_only_resume_and_the_working_area():
     from .test_bridge import make_bridge
 
     bridge, driver, clock = make_bridge()
     api = WindowApi(bridge)
     public = [n for n in dir(api) if not n.startswith("_")]
-    assert public == ["resume"]  # pywebview exposes public names only
+    assert public == ["full_working_area", "resume", "set_working_area"]  # pywebview exposes public names only
     bridge.stop("Stop button")
     assert api.resume() == {"ok": True, "status": "Resumed"}
     driver.trigger_protective_stop()

@@ -60,6 +60,19 @@ class LookAxis:
 
 
 @dataclass(frozen=True)
+class WorkspaceSet:
+    """Make the working area smaller than the config's box, from two corners."""
+
+    corner_a: tuple[float, float, float]  # metres, base frame
+    corner_b: tuple[float, float, float]
+
+
+@dataclass(frozen=True)
+class WorkspaceReset:
+    """Make the working area as large as it may be again."""
+
+
+@dataclass(frozen=True)
 class WorkspaceQuery:
     """Ask for the workspace box. The bridge answers with /workspace."""
 
@@ -110,7 +123,7 @@ class Gripper:
     force: float = 1.0
 
 
-Command = Union[Target, Move, Look, LookAxis, WorkspaceQuery, Pose, ClipPlay, ClipStop, Stop, Resume, Gripper]
+Command = Union[Target, Move, Look, LookAxis, WorkspaceQuery, WorkspaceSet, WorkspaceReset, Pose, ClipPlay, ClipStop, Stop, Resume, Gripper]
 
 
 def parse_command(msg: Message) -> Command:
@@ -154,6 +167,15 @@ def parse_command(msg: Message) -> Command:
                 raise MessageError("/look distance must be 0 or more")
             roll = units.rad(values[4]) if len(values) == 5 else 0.0
             return Look(tuple(units.m(v) for v in values[:3]), units.m(values[3]), roll)  # type: ignore[arg-type]
+        case "/workspace/set":
+            if len(a) != 6:
+                raise MessageError("/workspace/set needs two corners, x y z and x y z, in centimetres")
+            values = [units.m(_number(v, "/workspace/set")) for v in a]
+            return WorkspaceSet(tuple(values[:3]), tuple(values[3:]))  # type: ignore[arg-type]
+        case "/workspace/reset":
+            if a:
+                raise MessageError("/workspace/reset takes no arguments")
+            return WorkspaceReset()
         case "/look/axis":
             if len(a) not in (1, 2):
                 raise MessageError("/look/axis needs an axis (+x -x +y -y +z -z), then optionally the object length in cm")

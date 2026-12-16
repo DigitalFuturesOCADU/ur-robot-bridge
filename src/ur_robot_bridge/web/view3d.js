@@ -51,8 +51,9 @@ const View3D = (() => {
 
   // The scene's middle and size, from the box and the robot base.
   function sceneFrame() {
-    const ws = data.workspace;
-    const lo = [Math.min(ws.min[0], -0.1), Math.min(ws.min[1], -0.1), ws.table_z];
+    // Frame the full box, so a smaller working area does not move the camera.
+    const ws = data.workspace.full || data.workspace;
+    const lo = [Math.min(ws.min[0], -0.1), Math.min(ws.min[1], -0.1), data.workspace.table_z];
     const hi = [Math.max(ws.max[0], 0.1), Math.max(ws.max[1], 0.1), Math.max(ws.max[2], 0.8)];
     const center = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] + 0.42 * (hi[2] - lo[2])];
     const radius = len(sub(hi, lo)) / 2;
@@ -203,10 +204,11 @@ const View3D = (() => {
     const tz = ws.table_z;
     const [x0, y0, z0] = ws.min;
     const [x1, y1, z1] = ws.max;
+    const full = ws.full || ws;
 
     // Table, with a 10 cm grid.
-    const tx0 = Math.min(x0, -0.2) - 0.2, tx1 = Math.max(x1, 0.2) + 0.2;
-    const ty0 = Math.min(y0, -0.2) - 0.15, ty1 = Math.max(y1, 0.2) + 0.15;
+    const tx0 = Math.min(full.min[0], -0.2) - 0.2, tx1 = Math.max(full.max[0], 0.2) + 0.2;
+    const ty0 = Math.min(full.min[1], -0.2) - 0.15, ty1 = Math.max(full.max[1], 0.2) + 0.15;
     poly(P, [[tx0, ty0, tz], [tx1, ty0, tz], [tx1, ty1, tz], [tx0, ty1, tz]], { fill: colors.bg, stroke: colors.line, close: true });
     for (let x = Math.ceil(tx0 * 10) / 10; x <= tx1 + 1e-9; x += 0.1) line(P, [x, ty0, tz], [x, ty1, tz], colors.line, 1, null, 0.7);
     for (let y = Math.ceil(ty0 * 10) / 10; y <= ty1 + 1e-9; y += 0.1) line(P, [tx0, y, tz], [tx1, y, tz], colors.line, 1, null, 0.7);
@@ -221,12 +223,17 @@ const View3D = (() => {
     label(P, [0, axis, tz], "y", colors.y, 4, 4);
     label(P, [0, 0, tz + axis], "z", colors.z, 4, 0);
 
-    // Workspace box: floor tinted, edges drawn.
+    // Workspace box: floor tinted, edges drawn. When the working area is
+    // smaller, the full box is drawn faint and dashed around it.
+    const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+    if (!ws.is_full && ws.full) {
+      const [fx0, fy0, fz0] = full.min, [fx1, fy1, fz1] = full.max;
+      const f = (i) => [i & 1 ? fx1 : fx0, i & 2 ? fy1 : fy0, i & 4 ? fz1 : fz0];
+      for (const [a, b] of EDGES) line(P, f(a), f(b), colors.muted, 1, [4, 4], 0.6);
+    }
     poly(P, [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]], { fill: colors.tool, alpha: 0.06, close: true });
     const c = (i) => [i & 1 ? x1 : x0, i & 2 ? y1 : y0, i & 4 ? z1 : z0];
-    for (const [a, b] of [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]) {
-      line(P, c(a), c(b), colors.ink, 1.25, null, 0.55);
-    }
+    for (const [a, b] of EDGES) line(P, c(a), c(b), colors.ink, 1.25, null, 0.55);
 
     const target = data.target;
     const targetAlpha = target ? Math.max(0, 1 - Math.max(0, target.age - 0.5) / TARGET_FADE_S) : 0;

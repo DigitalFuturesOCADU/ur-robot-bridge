@@ -37,6 +37,15 @@ class Workspace:
         self.min = tuple(box_min)
         self.max = tuple(box_max)
 
+    def set(self, box_min: Vec3, box_max: Vec3) -> None:
+        """Change the box in place, so everything holding it sees the change."""
+        self.min = tuple(box_min)
+        self.max = tuple(box_max)
+
+    def holds(self, other: "Workspace", tol: float = 1e-9) -> bool:
+        """Whether other lies wholly inside this box."""
+        return self.contains(other.min, tol) and self.contains(other.max, tol)
+
     def clamp(self, p: Vec3) -> tuple[Vec3, bool]:
         out = tuple(min(max(v, lo), hi) for v, lo, hi in zip(p, self.min, self.max))
         return out, out != tuple(p)  # type: ignore[return-value]
@@ -84,9 +93,9 @@ class TargetCheck:
 class Limiter:
     """Decides what to do with each incoming follow target."""
 
-    def __init__(self, limits: LimitsConfig) -> None:
+    def __init__(self, limits: LimitsConfig, workspace: Workspace | None = None) -> None:
         self.limits = limits
-        self.workspace = Workspace(limits.box_min, limits.box_max)
+        self.workspace = workspace or Workspace(limits.box_min, limits.box_max)
 
     def check_target(
         self, point: Vec3, *, last_accepted: Vec3 | None, actual: Vec3, end_offset: Vec3 = (0.0, 0.0, 0.0)
@@ -379,6 +388,10 @@ class MotionGate:
     def __init__(self, driver: RobotDriver, config: Config) -> None:
         self._driver = driver
         self._cfg = config
+        # The box from the config, fixed while the bridge runs.
+        self.full_box = Workspace(config.limits.box_min, config.limits.box_max)
+        # The working area, which can only be the full box or smaller. Every
+        # check reads this one object, so a change reaches them all.
         self.workspace = Workspace(config.limits.box_min, config.limits.box_max)
         self.dt = config.servo.dt
         self.latched = False
@@ -483,6 +496,17 @@ class MotionGate:
     def servo_joints_now(self) -> Joints6 | None:
         """The joints for the last setpoint, as the joint check worked them out."""
         return self._servo_q
+
+    def set_working_area(self, box_min: Vec3, box_max: Vec3) -> None:
+        """Make the working area smaller than the full box, or the full box again.
+
+        Never larger: an area outside the config's box raises ValueError. The
+        bridge refuses changes while the arm moves.
+        """
+        area = Workspace(box_min, box_max)
+        if not self.full_box.holds(area) or any(lo >= hi for lo, hi in zip(area.min, area.max)):
+            raise ValueError("The working area must lie inside the config's box")
+        self.workspace.set(area.min, area.max)
 
     def set_object(self, offset: Vec3) -> None:
         """Set the held object, from the gripper tip to its end in the tool frame."""

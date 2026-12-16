@@ -185,14 +185,20 @@ class ClipStore:
 # Checks
 
 
-def check_clip(clip: Clip, config: Config) -> None:
-    """Refuse a clip that does not fit this arm and config. Run on save and before play."""
+def check_clip(clip: Clip, config: Config, area: Workspace | None = None) -> None:
+    """Refuse a clip that does not fit this arm and config. Run on save and before play.
+
+    area is the working area when it is smaller than the config's box. Saving
+    checks against the full box, so a clip stays usable when the area changes.
+    """
     tcp = config.tool.tcp_offset
     if dist(clip.tcp_offset[:3], tcp[:3]) > TCP_POSITION_TOLERANCE or dist(clip.tcp_offset[3:], tcp[3:]) > TCP_ROTATION_TOLERANCE:
         raise ClipError(f'"{clip.name}" was recorded with a different TCP than tool.tcp_offset in the config')
     if clip.seconds > config.clips.max_seconds + 1.0 / clip.rate_hz:
         raise ClipError(f'"{clip.name}" is {clip.seconds:.1f} s long, over clips.max_seconds of {config.clips.max_seconds:.0f} s')
-    box = Workspace(config.limits.box_min, config.limits.box_max)
+    full = Workspace(config.limits.box_min, config.limits.box_max)
+    box = area or full
+    smaller = not box.holds(full)
     for i, (q, pose) in enumerate(zip(clip.q, clip.pose)):
         at = f" at {i / clip.rate_hz:.1f} s" if len(clip.q) > 1 else ""
         if any(abs(v) > JOINT_RANGE for v in q):
@@ -201,6 +207,10 @@ def check_clip(clip: Clip, config: Config) -> None:
         if dist(model[:3], pose[:3]) > kinematics.KINEMATICS_TOLERANCE:
             raise ClipError(f'"{clip.name}" does not match the bridge\'s model of the arm{at}. The file may have been edited.')
         if not box.contains(model[:3], tol=1e-3):  # type: ignore[arg-type]
+            if smaller and full.contains(model[:3], tol=1e-3):  # type: ignore[arg-type]
+                raise ClipError(
+                    f'"{clip.name}" leaves the working area{at}. Make the working area larger in the window, or pick another.'
+                )
             raise ClipError(f'"{clip.name}" leaves the workspace box{at}. Record it again inside the box.')
 
 

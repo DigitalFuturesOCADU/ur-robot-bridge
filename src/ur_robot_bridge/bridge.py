@@ -23,7 +23,16 @@ from .clips import ClipError, ClipStore, check_name
 from . import kinematics, units
 from .config import Config
 from .driver.base import DriverError, RobotDriver
-from .limits import PENDANT_TOOK_CONTROL, GripperGate, MotionGate, MotionRefused, TargetCheck, Verdict
+from .limits import (
+    PENDANT_TOOK_CONTROL,
+    GripperGate,
+    MotionGate,
+    MotionRefused,
+    TargetCheck,
+    Verdict,
+    Workspace,
+    object_problem,
+)
 from .gripper import GripperDevice, describe
 from .look import LookSetting, look_pose
 from .messages import (
@@ -32,6 +41,8 @@ from .messages import (
     Gripper,
     Look,
     LookAxis,
+    WorkspaceReset,
+    WorkspaceSet,
     Message,
     MessageError,
     Move,
@@ -49,6 +60,7 @@ from .messages import (
 from .modes.clips import ClipPlayer, Recorder, clip_from_recording, pose_clip
 from .modes.follow import TURN_NOTICE, FollowMode, FollowState
 from .rotation import Quat, matrix, quat_from_rotvec, rotate, tool_angles, tool_orientation
+from .vec import Vec3
 
 log = logging.getLogger(__name__)
 
@@ -85,6 +97,9 @@ class Bridge:
         self.look_setting = LookSetting(config.look.axis, config.look.object_length)
         self.gate.set_object(self._object_offset(self.look_setting))
         self._last_look: dict[str, Any] | None = None
+        # The working area set at the window. Senders can make it smaller, and
+        # /workspace/reset from a sender comes back to this, not past it.
+        self._window_area: tuple[Vec3, Vec3] = (self.gate.full_box.min, self.gate.full_box.max)
         self.store = ClipStore(config.clips.folder)
         self.recorder = Recorder(self.gate, config, self.store)
         self.player = ClipPlayer(self.gate, config, self.store, self._lock, self._event)
@@ -160,12 +175,12 @@ class Bridge:
         return reply
 
     def _note(self, msg: Message, result: str, source: str) -> None:
-        """Keep a message for the window. A stream of /target collapses into one row."""
+        """Keep a message for the window. A stream of /target or /look collapses into one row."""
         now = self._clock()
         args = [round(a, 2) if isinstance(a, float) else a for a in msg.args][:8]
         with self._lock:
             last = self._recent[-1] if self._recent else None
-            if last and msg.address == "/target" and last["address"] == "/target" and last["source"] == source:
+            if last and msg.address in STREAMED and last["address"] == msg.address and last["source"] == source:
                 last.update(args=args, result=result, t=now, count=last["count"] + 1)
                 return
             self._recent.append({"address": msg.address, "args": args, "result": result, "t": now, "count": 1, "source": source})
@@ -188,10 +203,18 @@ class Bridge:
                         self.follow.stats.ignored += 1
                         return None, "Ignored while a clip plays or a recording by hand is on"
                     return None, self._look(point, distance, roll)
+                case WorkspaceSet(a, b):
+                    ok, text = self._set_area(a, b, by_window=False)
+                    reply = workspace_message(self.gate.workspace.min, self.gate.workspace.max) if ok else status_message(text)
+                    return reply, text
+                case WorkspaceReset():
+                    ok, text = self._set_area(*self._window_area, by_window=False)
+                    reply = workspace_message(self.gate.workspace.min, self.gate.workspace.max) if ok else status_message(text)
+                    return reply, text
                 case LookAxis(axis, length):
                     return status_message(self._set_look_axis(axis, length)), None
                 case WorkspaceQuery():
-                    return workspace_message(self.config.limits.box_min, self.config.limits.box_max), "Sent the box"
+                    return workspace_message(self.gate.workspace.min, self.gate.workspace.max), "Sent the box"
                 case Stop():
                     self._stop_all("Stop message", by_sender=True)
                     if self.gate.sender_can_resume:
@@ -488,8 +511,11 @@ class Bridge:
                 "busy": self.follow.state in (FollowState.APPROACH, FollowState.MOVE) or self.player.active,
                 "move": self._move_info(),
                 "workspace": {
-                    "min": list(self.config.limits.box_min),
-                    "max": list(self.config.limits.box_max),
+                    # The working area. full is the config's box, which it can only be or lie inside.
+                    "min": list(self.gate.workspace.min),
+                    "max": list(self.gate.workspace.max),
+                    "full": {"min": list(self.gate.full_box.min), "max": list(self.gate.full_box.max)},
+                    "is_full": self.gate.workspace.holds(self.gate.full_box),
                     "table_z": self.config.limits.table_z,
                 },
                 "position": position,
@@ -561,6 +587,66 @@ class Bridge:
             return None
         return {"from": [round(v, 4) for v in start], "to": [round(v, 4) for v in goal], "speed": round(self.follow.move_speed, 4)}
 
+    # The working area
+
+    def set_working_area(self, a: Vec3, b: Vec3, *, by_window: bool) -> tuple[bool, str]:
+        """Set the working area from two corners in metres. Only the window may widen past its own area."""
+        ok, text = self._set_area(a, b, by_window=by_window)
+        if by_window:
+            args = [round(units.cm(v), 2) for v in (*a, *b)]
+            self._note(Message("/workspace/set", args), text, "window")
+        return ok, text
+
+    def reset_working_area(self, *, by_window: bool) -> tuple[bool, str]:
+        """The full box, from the window. A sender's reset comes back to the window's area."""
+        full = (self.gate.full_box.min, self.gate.full_box.max)
+        ok, text = self._set_area(*(full if by_window else self._window_area), by_window=by_window)
+        if by_window:
+            self._note(Message("/workspace/reset", ()), text, "window")
+        return ok, text
+
+    def _set_area(self, a: Vec3, b: Vec3, *, by_window: bool) -> tuple[bool, str]:
+        with self._lock:
+            lo = tuple(min(p, q) for p, q in zip(a, b))
+            hi = tuple(max(p, q) for p, q in zip(a, b))
+            full = (self.gate.full_box.min, self.gate.full_box.max)
+            limit = full if by_window else self._window_area
+            held_lo = tuple(max(v, m) for v, m in zip(lo, limit[0]))
+            held_hi = tuple(min(v, m) for v, m in zip(hi, limit[1]))
+            notes = []
+            if held_lo != lo or held_hi != hi:
+                notes.append("held to the full box" if limit == full else "held to the area set in the window")
+            if any(h - l < MIN_AREA_SIDE - 1e-9 for l, h in zip(held_lo, held_hi)):
+                return False, (
+                    f"Cannot set the working area: it must be at least {units.cm(MIN_AREA_SIDE):.0f} cm on each side "
+                    f"inside the box, from {_cm_point(limit[0])} to {_cm_point(limit[1])} cm"
+                )
+            if self.follow.state.moving or self.player.active or self.recorder.current is not None:
+                return False, "Cannot set the working area while the arm moves or records. Stop or wait, then send it again"
+            area = Workspace(held_lo, held_hi)
+            try:
+                pose = self.gate.actual_pose()
+            except DriverError:
+                pose = None
+            if pose is not None:
+                here = quat_from_rotvec(tuple(pose[3:]))
+                if not area.contains(pose[:3], tol=1e-3):
+                    return False, (
+                        f"Cannot set the working area: the tool is at {_cm_point(pose[:3])} cm, outside it. "
+                        "Move the tool inside first"
+                    )
+                if object_problem(area, tuple(pose[:3]), here, self.gate.object_offset, tol=1e-3):
+                    return False, "Cannot set the working area: the held object's end would be outside it. Move the tool first"
+            self.gate.set_working_area(held_lo, held_hi)
+            if by_window:
+                self._window_area = (held_lo, held_hi)
+            text = "Working area is the full box" if self.gate.workspace.holds(self.gate.full_box) else (
+                f"Working area from {_cm_point(held_lo)} to {_cm_point(held_hi)} cm"
+            )
+            text += "".join(f", {n}" for n in notes)
+            self._event(text)
+            return True, text
+
     # Looking
 
     @staticmethod
@@ -579,6 +665,7 @@ class Bridge:
             setting=self.look_setting,
             limits=self.config.limits,
             workspace=self.gate.workspace,
+            full_box=self.gate.full_box,
             base_joint=(self.gate.servo_joints_now() or self._driver.joint_positions())[0],
             tcp=self.config.tool.tcp_offset,
         )
@@ -778,12 +865,22 @@ class _StatusTracker:
 # Ranges the window's sliders offer. Wider values are still allowed in the config.
 FILTER_RANGES = {"min_cutoff": (0.05, 10.0), "beta": (0.0, 10.0)}
 
+# Messages sent many times a second, kept as one row in the window's list.
+STREAMED = ("/target", "/look")
+
+# The smallest working area, on each side.
+MIN_AREA_SIDE = 0.05  # m
+
 _MODE_TEXT = {
     "idle": "Idle, waiting for targets",
     "paused": "Paused. Targets stopped, and the arm moves again when they come back",
     "approach": "Moving slowly to the first target",
     "follow": "Following",
 }
+
+
+def _cm_point(p) -> str:
+    return "[" + ", ".join(f"{units.cm(v):.1f}" for v in p) + "]"
 
 
 def _target_result(check: TargetCheck, angles: tuple) -> str:

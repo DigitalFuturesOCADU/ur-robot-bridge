@@ -15,14 +15,16 @@ Positions are in centimetres, in the pendant's Base frame. Angles are in degrees
 | `/gripper/open`, `/gripper/close` | optional speed and force | Open or close fully |
 | `/stop` | | Stop the arm |
 | `/resume` | | Clear a stop your own `/stop` made |
-| `/workspace` | | Ask for the box |
+| `/workspace` | | Ask for the working area |
+| `/workspace/set` | two corners, x y z and x y z | Make the working area smaller, at least 5 cm each way. Only while the arm is still, with the tool inside it |
+| `/workspace/reset` | | Back to the area set in the window, or the full box |
 
 | Receive | Arguments | When |
 |---|---|---|
 | `/status` | text | When something changes, and in reply to every message but `/target` and `/look`: `Moving to ...`, `Arrived at ...`, `At pose: "name"`, `Cannot move: ...`, `Error: ...` |
 | `/state` | x y z, mode, busy (0 or 1), yaw, tilt_x, tilt_y | 30 times a second. Mode is idle, move, approach, follow, paused, clip, record or stopped |
 | `/gripper/state` | amount (0 to 1), then holding, moving, ready (each 0 or 1) | With `/state`, when a gripper answers |
-| `/workspace` | min x y z, max x y z | When a WebSocket sender connects, and in reply to `/workspace` |
+| `/workspace` | min x y z, max x y z | When a WebSocket sender connects, and in reply to `/workspace`, `/workspace/set` and `/workspace/reset` |
 
 ## Sending
 

@@ -9,7 +9,7 @@ Every message is listed in [MESSAGE_CARD.md](MESSAGE_CARD.md).
 The bridge uses the same coordinates as the pendant's Move screen with **Feature: Base**. It is the same origin, the same axes, and the same tool point (the TCP, at the gripper tip).
 
 - **Centimetres, not millimetres.** The pendant shows mm. Divide by 10. Pendant X -650 mm is x -65 in a message.
-- **The workspace box.** The bridge only moves the tool inside a box above the table. A point outside is held at the box's nearest face, and the reply says so. The window shows the box in the 3D view and in numbers under it.
+- **The workspace box.** The bridge only moves the tool inside a box above the table. A point outside is held at the box's nearest face, and the reply says so. The window shows the box in the 3D view and in numbers under it. The box itself is set by the instructor, but you can make it smaller for your piece: a working area, in the window or with `/workspace/set x0 y0 z0 x1 y1 z1`. Your sketch can always ask for the current one with `/workspace`.
 - **Tool angle as yaw and tilt.** In degrees, starting from fingers pointing straight down.
   - **yaw** turns the tool about the vertical. Positive is anticlockwise seen from above. Up to 90° either way.
   - **tilt_x** and **tilt_y** lean the tool about the base x and y axes. Up to 30° either way.
@@ -40,6 +40,7 @@ The window has:
 - **The status line.** What the arm is doing, in words: Idle, Moving, Arrived, Following, Looking, Paused, Stopped.
 - **Arm and workspace.** A 3D view of the arm, the box, the tool and your latest point. With `/look`, also the look point and the tool's x, y and z. Under it, the tool's position in cm with yaw and tilt, and the **Pendant** line, which is the same pose as the pendant would show it.
 - **Try a point.** Type x, y, z and send it as a `/move`.
+- **Working area.** A smaller box inside the full one, if your piece needs less room or something sits on the table. The full box stays dashed around it.
 - **Looking.** Which tool axis `/look` points, and the length of the object the gripper holds.
 - **Last messages.** The last ten messages that arrived, and what the bridge did with each one. Look here first when the arm does not do what you expected.
 - **Poses and clips.** Waypoints and recorded motions saved in the window.

@@ -86,12 +86,15 @@ def look_pose(
     workspace: Workspace,
     base_joint: float | None = None,
     tcp: Pose6 = (0.0,) * 6,
+    full_box: Workspace | None = None,
 ) -> LookPose:
     """The tool pose that looks at look_point from distance, from the gripper tip.
 
     base_joint is the arm's base joint now, in radians. Without it the aim is
     not kept off the wrist's dead spot. The base turns on the way, so each tick
-    re-aims with the base joint of that moment.
+    re-aims with the base joint of that moment. The swing is measured from the
+    centre of full_box, the config's box, when given, so a smaller working area
+    does not change which way the tool rests.
     """
     reach = sub(look_point, pivot)
     if norm(reach) < 1e-6:
@@ -99,7 +102,7 @@ def look_pose(
     toward = unit(reach)
     notes: list[str] = []
 
-    swing = _swing(look_point, workspace)
+    swing = _swing(look_point, full_box or workspace)
     if abs(swing) > limits.max_yaw:
         swing = math.copysign(limits.max_yaw, swing)
         notes.append(f"swing held to {math.degrees(swing):.0f}°")

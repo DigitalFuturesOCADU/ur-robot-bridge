@@ -75,9 +75,9 @@ class FollowMode:
     def __init__(self, gate: MotionGate, config: Config) -> None:
         self._gate = gate
         self._limits = config.limits
-        self._limiter = Limiter(config.limits)
+        self._limiter = Limiter(config.limits, gate.workspace)
         self._filter = OneEuro3(config.filter.min_cutoff, config.filter.beta, config.filter.d_cutoff)
-        self._profile = MotionProfile(config.limits.max_accel, (config.limits.box_min, config.limits.box_max))
+        self._profile = MotionProfile(config.limits.max_accel, (gate.workspace.min, gate.workspace.max))
         self._turn = OrientationProfile(config.limits.max_angular_accel)
         self._base_orientation = quat_from_rotvec(config.tool.orientation)
         self._orientation_goal = self._base_orientation
@@ -141,7 +141,7 @@ class FollowMode:
         room for the tool to catch up with the end while it swings.
         """
         offset = self._gate.object_offset
-        box = (self._limits.box_min, self._limits.box_max)
+        box = (self.workspace.min, self.workspace.max)
         if offset == (0.0, 0.0, 0.0) or self._orientation_goal is None:
             self._profile.bounds = box
             return

@@ -311,7 +311,7 @@ class ClipPlayer:
             clip = self._store.load(name)
             if pose_only and clip.kind != "pose":
                 raise ClipError(f'"{name}" is a clip, not a pose. Play it with /clip/play')
-            check_clip(clip, self._config)
+            check_clip(clip, self._config, self._gate.workspace)
             play = plan_play(clip, speed, self._gate.new_joint_path(), cancelled)
             for _attempt in range(3):
                 here = self._wait_still(cancelled)

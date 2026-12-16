@@ -112,7 +112,83 @@ setText("clip-speed-value", clipSpeed().toFixed(2));
 $("clip-list").addEventListener("click", (e) => {
   const name = e.target.dataset && e.target.dataset.play;
   if (name) control("/api/clip/play", { name, speed: clipSpeed() });
+  const text = e.target.dataset && e.target.dataset.copy;
+  if (text) copyText(text);
 });
+
+// A saved pose or clip end, in cm and degrees, and as a /move message.
+const one = (v) => (Math.round(v * 10) / 10 || 0).toString();
+function whereText(item) {
+  if (!item.end) return "-";
+  const p = item.end.slice(0, 3).map((v) => one(v * 100)).join(", ");
+  const a = (item.angles || [0, 0, 0]).map((r) => `${Math.round((r * 180) / Math.PI) || 0}°`);
+  return `[${p}]  yaw ${a[0]} tilt ${a[1]}, ${a[2]}`;
+}
+function moveText(item) {
+  const p = item.end.slice(0, 3).map((v) => one(v * 100));
+  const a = (item.angles || [0, 0, 0]).map((r) => one((r * 180) / Math.PI));
+  return `/move ${p.join(" ")} ${a.join(" ")}`;
+}
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    const area = Object.assign(document.createElement("textarea"), { value: text });
+    document.body.append(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+  }
+  setText("copy-reply", `Copied: ${text}`);
+}
+
+// Try a point: one /move, sent the way a sketch would send it.
+let tryFilled = false;
+let lastTool = null;
+const tryIds = ["try-x", "try-y", "try-z", "try-yaw"];
+function tryArgs() {
+  const [x, y, z, yaw] = tryIds.map((id) => $(id).value.trim());
+  const speed = $("try-speed").value;
+  if ([x, y, z].some((v) => v === "" || !isFinite(+v))) return null;
+  const args = [+x, +y, +z];
+  if (yaw !== "" || speed !== "") args.push(yaw === "" ? 0 : +yaw);
+  if (speed !== "") args.push(+speed);
+  return args.some((v) => !isFinite(v)) ? null : args;
+}
+function showTry() {
+  const args = tryArgs();
+  setText("try-message", args ? `/move ${args.join(" ")}` : "/move needs x, y and z");
+  $("try-send").disabled = !args;
+}
+function fillTryFromTool() {
+  if (!lastTool) return;
+  ["try-x", "try-y", "try-z"].forEach((id, i) => ($(id).value = one(lastTool[i] * 100)));
+  tryFilled = true;
+  showTry();
+}
+for (const id of [...tryIds, "try-speed"]) $(id).addEventListener("input", showTry);
+$("try-here").addEventListener("click", fillTryFromTool);
+$("try-send").addEventListener("click", () => {
+  const args = tryArgs();
+  if (args) control("/api/move", { args });
+});
+
+// Last messages
+function renderRecent(s) {
+  const rows = s.recent || [];
+  $("recent-empty").hidden = rows.length > 0;
+  $("recent-list").replaceChildren(...rows.map((r) => {
+    const tr = document.createElement("tr");
+    if (/^(Error|Refused|Cannot|Ignored)/.test(r.result)) tr.className = "bad";
+    const age = Object.assign(document.createElement("td"), { textContent: r.age < 1 ? "now" : `${Math.round(r.age)} s` });
+    const msg = Object.assign(document.createElement("td"), { className: "mono msg", textContent: `${r.address} ${r.args.join(" ")}` });
+    if (r.count > 1) msg.append(Object.assign(document.createElement("span"), { className: "muted", textContent: `  ×${r.count}` }));
+    if (r.source === "window") msg.append(Object.assign(document.createElement("span"), { className: "from", textContent: "window" }));
+    const what = Object.assign(document.createElement("td"), { textContent: r.result });
+    tr.append(age, msg, what);
+    return tr;
+  }));
+}
 
 function renderClips(s) {
   const c = s.clips;
@@ -152,9 +228,16 @@ function renderClips(s) {
   list.replaceChildren(...c.saved.map((item) => {
     const tr = document.createElement("tr");
     if (p && p.name === item.name) tr.className = "playing";
-    const cells = [item.name, item.kind, item.kind === "clip" ? `${item.seconds.toFixed(1)} s` : "-"];
+    const cells = [item.name, item.kind, whereText(item), item.kind === "clip" ? `${item.seconds.toFixed(1)} s` : "-"];
     for (const text of cells) tr.append(Object.assign(document.createElement("td"), { textContent: text }));
+    tr.children[2].className = "mono";
     const td = document.createElement("td");
+    if (item.kind === "pose" && item.end) {
+      const c = Object.assign(document.createElement("button"), { type: "button", className: "action", textContent: "Copy /move" });
+      c.dataset.copy = moveText(item);
+      c.title = c.dataset.copy;
+      td.append(c, " ");
+    }
     if (item.kind !== "damaged") {
       const b = Object.assign(document.createElement("button"), {
         type: "button", className: "action", textContent: item.kind === "pose" ? "Go" : "Play",
@@ -243,6 +326,8 @@ function render(s) {
   renderPosition(s);
   renderClips(s);
   renderGripper(s);
+  renderRecent(s);
+  if (!tryFilled && s.position) fillTryFromTool();
 
   const now = performance.now();
   const received = s.messages.received;
@@ -291,6 +376,15 @@ function angleText(a) {
   return `   yaw ${d(a[0])}  tilt ${d(a[1])}, ${d(a[2])}`;
 }
 
+// What the pendant's Move screen shows with Feature: Base. Millimetres, and the
+// rotation vector in degrees. The bridge itself uses cm, yaw and tilt.
+function pendantText(pose) {
+  if (!pose) return "Pendant -";
+  const mm = (v) => (Math.round(v * 10000) / 10 || 0).toFixed(1);
+  const deg = (v) => ((Math.round((v * 1800) / Math.PI) / 10) || 0).toFixed(1);
+  return `Pendant (Base)   X ${mm(pose[0])}  Y ${mm(pose[1])}  Z ${mm(pose[2])} mm   RX ${deg(pose[3])}°  RY ${deg(pose[4])}°  RZ ${deg(pose[5])}°`;
+}
+
 function renderPosition(s) {
   View3D.update(s);
   if (!s.position) {
@@ -299,6 +393,8 @@ function renderPosition(s) {
     const [x, y, z] = s.position;
     setText("position", `Tool   x ${cm(x)}  y ${cm(y)}  z ${cm(z)}${angleText(s.angles)}`);
   }
+  setText("pendant-readout", pendantText(s.pose));
+  lastTool = s.position;
   const w = s.workspace;
   setText("box-readout", `Box from [${cmList(w.min)}] to [${cmList(w.max)}] cm. Send /move x y z in cm to go to a point, or stream /target x y z.`);
   const t = s.target;

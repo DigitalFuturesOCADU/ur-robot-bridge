@@ -47,11 +47,35 @@
       </div>
       <div class="readout">
         <p id="position" class="mono">Tool -</p>
+        <p id="pendant-readout" class="mono muted" title="What the pendant's Move screen shows with Feature: Base">Pendant -</p>
         <p id="target-readout" class="mono muted">Target -</p>
         <p id="box-readout" class="mono muted"></p>
       </div>
       <p class="hint">Drag to turn, scroll to zoom, double-click to reset. Dashed lines drop to the table to show height.</p>
     </section>
+
+    <section class="card" id="try-card">
+      <h2>Try a point</h2>
+      <p class="hint">Send one <span class="mono">/move</span> from here, as a sketch would. Centimetres in the robot base frame, yaw in degrees.</p>
+      <div class="try-grid">
+        <label for="try-x">x</label><input id="try-x" type="number" step="0.5" inputmode="decimal">
+        <label for="try-y">y</label><input id="try-y" type="number" step="0.5" inputmode="decimal">
+        <label for="try-z">z</label><input id="try-z" type="number" step="0.5" inputmode="decimal">
+        <label for="try-yaw">yaw</label><input id="try-yaw" type="number" step="5" placeholder="0" inputmode="decimal">
+        <label for="try-speed">speed</label>
+        <select id="try-speed">
+          <option value="">5 cm/s (default)</option>
+          <option value="0.5">0.5 of the cap</option>
+          <option value="1">1, the cap</option>
+        </select>
+      </div>
+      <p id="try-message" class="mono">/move</p>
+      <div class="clip-row">
+        <button id="try-send" type="button" class="action primary">Send /move</button>
+        <button id="try-here" type="button" class="action">Use tool position</button>
+      </div>
+    </section>
+
 
     <section class="card" id="gripper-card">
       <h2>Gripper <span id="gripper-model" class="muted"></span></h2>
@@ -83,6 +107,16 @@
     </section>
 
 
+    <section class="card wide" id="recent-card">
+      <h2>Last messages</h2>
+      <p class="hint">What arrived, newest first, and what the bridge did with it. A stream of /target shows as one line with a count.</p>
+      <table class="clips recent">
+        <thead><tr><th>Age</th><th>Message</th><th>What happened</th></tr></thead>
+        <tbody id="recent-list"></tbody>
+      </table>
+      <p id="recent-empty" class="hint">Nothing yet.</p>
+    </section>
+
     <section class="card">
       <h2>Messages</h2>
       <dl>
@@ -92,24 +126,20 @@
         <dt>Accepted targets</dt><dd id="accepted">0</dd>
         <dt>Clamped to the box</dt><dd id="clamped">0</dd>
         <dt>Rejected jumps</dt><dd id="rejected">0</dd>
-        <dt>Ignored</dt><dd id="ignored">0</dd>
-        <dt>Errors</dt><dd id="errors">0</dd>
       </dl>
       <p id="reject-reason" class="muted"></p>
     </section>
 
-    <section class="card">
-      <h2>Filter</h2>
-      <label for="min-cutoff">Smoothing when slow <span id="min-cutoff-value" class="mono"></span></label>
-      <input id="min-cutoff" type="range" min="0" max="1000" step="1">
-      <p class="hint">Lower is smoother, higher follows more closely.</p>
-      <label for="beta">Speed response <span id="beta-value" class="mono"></span></label>
-      <input id="beta" type="range" min="0" max="1000" step="1">
-      <p class="hint">Higher lets fast moves through with less lag.</p>
-      <p class="hint">Changes last until the bridge closes. To keep them, copy this into the config:</p>
-      <pre id="filter-toml" class="mono"></pre>
-    </section>
 
+
+    <section class="card">
+      <h2>Connections</h2>
+      <dl>
+        <dt>WebSocket</dt><dd id="ws-url" class="mono">-</dd>
+        <dt>OSC in</dt><dd id="osc-in" class="mono">-</dd>
+      </dl>
+      <ul id="warnings" class="warnings"></ul>
+    </section>
     <section class="card wide" id="clips-card">
       <h2>Poses and clips</h2>
       <p class="hint">A pose is a saved waypoint: where the arm is now, kept by name. A clip is a recorded movement.</p>
@@ -140,24 +170,42 @@
       </div>
       <p id="clip-playing" class="mono muted"></p>
       <table class="clips">
-        <thead><tr><th>Name</th><th>Kind</th><th>Length</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Kind</th><th>Ends at (cm, degrees)</th><th>Length</th><th></th></tr></thead>
         <tbody id="clip-list"></tbody>
       </table>
       <p id="clip-empty" class="hint">No clips yet.</p>
+      <p id="copy-reply" class="hint mono" aria-live="polite"></p>
       <p class="hint">Senders play them with <span class="mono">/clip/play name speed</span> and <span class="mono">/pose name</span>.
+        Copy /move copies a pose as a <span class="mono">/move</span> message to paste into a sketch.
         Saved in <span id="clip-folder" class="mono"></span></p>
     </section>
 
-    <section class="card">
-      <h2>Connections</h2>
-      <dl>
-        <dt>WebSocket</dt><dd id="ws-url" class="mono">-</dd>
-        <dt>OSC in</dt><dd id="osc-in" class="mono">-</dd>
-        <dt>OSC out</dt><dd id="osc-out" class="mono">-</dd>
-        <dt>Servo loop</dt><dd id="servo">-</dd>
-      </dl>
-      <ul id="warnings" class="warnings"></ul>
-    </section>
+    <details class="card wide instructor">
+      <summary>Instructor</summary>
+      <p class="hint">Tuning and counters students do not need. Changes here last until the bridge closes.</p>
+      <div class="instructor-grid">
+      <section>
+          <h3>Filter</h3>
+        <label for="min-cutoff">Smoothing when slow <span id="min-cutoff-value" class="mono"></span></label>
+        <input id="min-cutoff" type="range" min="0" max="1000" step="1">
+        <p class="hint">Lower is smoother, higher follows more closely.</p>
+        <label for="beta">Speed response <span id="beta-value" class="mono"></span></label>
+        <input id="beta" type="range" min="0" max="1000" step="1">
+        <p class="hint">Higher lets fast moves through with less lag.</p>
+        <p class="hint">Changes last until the bridge closes. To keep them, copy this into the config:</p>
+        <pre id="filter-toml" class="mono"></pre>
+      </section>
+        <section>
+          <h3>Internals</h3>
+          <dl>
+            <dt>Ignored messages</dt><dd id="ignored">0</dd>
+            <dt>Message errors</dt><dd id="errors">0</dd>
+            <dt>OSC out</dt><dd id="osc-out" class="mono">-</dd>
+            <dt>Servo loop</dt><dd id="servo">-</dd>
+          </dl>
+        </section>
+      </div>
+    </details>
   </main>
 
   <footer class="muted">

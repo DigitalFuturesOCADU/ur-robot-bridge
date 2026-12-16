@@ -59,6 +59,12 @@ Decisions made during planning in November 2026, with the reasoning, so later wo
 | `/move` will run to its end without the sender watchdog | Chosen by the maintainer. A one-shot move like a pendant MoveL has a known end, as `/pose` does. `/stop`, the window's Stop and the robot-side watchdog still apply. |
 | `/move` has no step limit and runs at the approach speed by default | The step limit catches jumps in a stream. A move is one point the student chose, at a known slow speed, drawn in the 3D view while it moves. A speed share up to 1 reaches `max_speed`, the same cap as following. |
 | `/pose` takes an optional speed | Speed is a per-move setting on the pendant, and a design material. The default stays the approach speed, and a share of 1 reaches the joint and tool caps, never past them. |
+| The window shows the pendant's numbers beside the bridge's | Students arrive from the pendant with millimetres and RX RY RZ. Showing both for the same pose lets them check the frame, units and angles for themselves. |
+| The window lists the last messages and what happened to each | The step 2 question is "I sent this, what did the arm do with it?". Counters do not answer it. |
+| Try a point goes through the same message path as a sender | It is the bridge's version of jogging, and shows the exact `/move` text a sketch would send. Using `Bridge.handle` means no second set of checks to keep in step. |
+| Poses show their coordinates and copy as `/move` | Sketches and agents can use saved points without inventing coordinates. |
+| Expert controls sit in a collapsed Instructor section | Every visible control reads as something students are expected to understand. The filter is the bridge's job. |
+| Senders get `/workspace` on connect | Sketches map to the box without copying numbers that could go stale. OSC has no connection, so OSC senders ask with `/workspace`. |
 | `/move` is refused while a clip plays | A clip moves in joint space. Stopping it, then starting a straight-line move, should be two deliberate steps. |
 | Only the window clears a stop made at the window or by the robot | Chosen by the maintainer. A sketch's `/resume` should not undo a Stop someone pressed because something looked wrong. A sender can still clear its own `/stop`. |
 | The window resumes through pywebview's `js_api`, not HTTP | Any local program can send the control header and fake an Origin, so an HTTP resume could be called by a student script. The js_api reaches only the native window's page. Stop stays on HTTP, since stopping from anywhere is fine. |

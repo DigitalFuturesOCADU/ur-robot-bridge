@@ -15,10 +15,10 @@
 
 const BRIDGE_URL = "ws://localhost:8765/ws";
 
-// The workspace box in cm. The bridge window shows it under the 3D view.
-// Copy your arm's numbers here.
-const BOX_MIN = [-40, -90, 15];
-const BOX_MAX = [40, -40, 65];
+// The workspace box in cm. These are starting values. The bridge sends the
+// real box as /workspace when the sketch connects, and the sketch uses that.
+let BOX_MIN = [-40, -90, 15];
+let BOX_MAX = [40, -40, 65];
 
 let socket;
 let connected = false;
@@ -101,6 +101,11 @@ function connect() {
     if (msg.address === "/state") {
       const [x, y, z, mode, busy] = msg.args;
       robot = { x, y, z, mode, busy: busy === 1 };
+    } else if (msg.address === "/workspace") {
+      BOX_MIN = msg.args.slice(0, 3);
+      BOX_MAX = msg.args.slice(3, 6);
+      heightSlider.elt.min = BOX_MIN[2];
+      heightSlider.elt.max = BOX_MAX[2];
     } else if (msg.address === "/status") {
       status = msg.args[0];
     }

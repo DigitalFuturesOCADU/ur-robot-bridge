@@ -36,7 +36,7 @@ from .clips import ClipError
 from .config import Config
 from .driver.base import DriverError
 from .limits import MotionRefused
-from .messages import MAX_JSON_BYTES, Message, MessageError, from_json, status_message, to_json
+from .messages import MAX_JSON_BYTES, Message, MessageError, from_json, status_message, to_json, workspace_message
 
 log = logging.getLogger(__name__)
 
@@ -114,6 +114,7 @@ class Servers:
         app.router.add_post("/api/clip/stop", self._api_clip_stop)
         app.router.add_post("/api/gripper", self._api_gripper)
         app.router.add_post("/api/gripper/activate", self._api_gripper_activate)
+        app.router.add_post("/api/move", self._api_move)
         self._runner = web.AppRunner(app, access_log=None)
         await self._runner.setup()
         try:
@@ -227,7 +228,7 @@ class Servers:
             return web.json_response({"ok": False, "status": str(e)})
         except (ValueError, KeyError, TypeError) as e:
             return web.json_response({"ok": False, "status": f"Bad request: {e}"}, status=400)
-        ok = not text.startswith(("Error", "No clip", "Gripper not ready"))
+        ok = not text.startswith(("Error", "No clip", "Gripper not ready", "Cannot"))
         return web.json_response({"ok": ok, "status": text})
 
     async def _api_record(self, request: web.Request) -> web.Response:
@@ -269,6 +270,19 @@ class Servers:
     async def _api_gripper_activate(self, request: web.Request) -> web.Response:
         return await self._clip_call(request, lambda b: self._bridge.gripper_activate())
 
+    # Try a point. The window sends the same /move a sender would, so the
+    # message list shows it and the same checks apply.
+
+    async def _api_move(self, request: web.Request) -> web.Response:
+        def move(b):
+            args = b.get("args")
+            if not isinstance(args, list) or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in args):
+                raise ValueError("args must be a list of numbers")
+            reply = self._bridge.handle(Message("/move", tuple(args)), source="window")
+            return str(reply.args[0]) if reply is not None else ""
+
+        return await self._clip_call(request, move)
+
     async def _ws(self, request: web.Request) -> web.StreamResponse:
         origin = request.headers.get("Origin")
         if not origin_allowed(origin, self._cfg.network.allowed_origins):
@@ -277,6 +291,9 @@ class Servers:
         ws = web.WebSocketResponse(max_msg_size=MAX_JSON_BYTES * 4)
         await ws.prepare(request)
         self._clients.add(ws)
+        # Tell each sender the box on connect, so sketches can map to it without copying numbers.
+        limits = self._cfg.limits
+        await ws.send_str(to_json(workspace_message(limits.box_min, limits.box_max)))
         try:
             async for frame in ws:
                 if frame.type == WSMsgType.TEXT:

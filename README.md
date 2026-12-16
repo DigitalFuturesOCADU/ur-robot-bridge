@@ -65,6 +65,8 @@ Tool angle: add degrees after x y z. `/target 0 -65 40 45` turns the tool 45° a
 
 Gripper: `/gripper/open`, `/gripper/close`, or `/gripper 0.4` to close it 40%. Optional speed and force follow, each 0 to 1 of the config's caps, as in `/gripper/close 0.3 0.5`. The bridge sends `/gripper/state amount holding moving ready`. Senders are ignored while the arm is stopped. The window's Gripper card works at any time. Activate the gripper from the window or the pendant after power-up.
 
+The window: under the 3D view, the Pendant line shows the same pose as the pendant's Move screen (Feature: Base), in mm and degrees. Try a point sends one `/move` and shows its text. Last messages lists what arrived and what the bridge did with it. Tuning and internal counters are in the collapsed Instructor section. Each WebSocket sender gets `/workspace` with the box in cm when it connects; OSC senders can ask with `/workspace`.
+
 Poses and clips: a pose is a saved waypoint. In the window's Poses and clips card, type a name, press Record by hand (freedrive) or Record from targets, then Save. Save pose keeps where the arm is now. Senders play clips with `/clip/play wave 0.5` and go to a pose with `/pose home`, or faster with `/pose home 0.5`. Files go in `~/Documents/ur-robot-bridge/clips/<arm name>` unless the config's `[clips]` section says otherwise.
 
 ### URSim

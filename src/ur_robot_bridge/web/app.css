@@ -97,6 +97,8 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-
 .sw.path { width: 16px; height: 0; border-radius: 0; border-top: 2px dashed var(--busy); }
 .sw.box { width: 14px; height: 10px; border-radius: 0; border: 1.25px solid var(--muted); }
 .readout { display: flex; flex-wrap: wrap; gap: 2px 24px; }
+#pendant-readout { flex-basis: 100%; order: 1; }
+#box-readout { order: 2; }
 
 label { display: block; margin-top: 6px; }
 input[type="range"] { width: 100%; }
@@ -131,3 +133,21 @@ table.clips th { text-align: left; color: var(--muted); font-weight: 500; font-s
 table.clips td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
 table.clips td:last-child { text-align: right; }
 table.clips tr.playing td { color: var(--busy); font-weight: 600; }
+
+/* Try a point */
+.try-grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; margin: 6px 0; }
+.try-grid label { margin: 0; }
+.try-grid input, .try-grid select { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); min-width: 0; }
+#try-message { margin: 8px 0; padding: 6px 8px; border: 1px dashed var(--line); border-radius: 6px; overflow-wrap: anywhere; }
+
+/* Last messages */
+table.recent td:first-child { color: var(--muted); white-space: nowrap; width: 4em; }
+table.recent td:last-child { text-align: left; }
+table.recent td.msg { white-space: nowrap; }
+table.recent .from { color: var(--accent); font-size: 11px; margin-left: 6px; }
+table.recent tr.bad td:last-child { color: var(--stop); }
+
+/* Instructor */
+details.instructor summary { cursor: pointer; font-weight: 600; }
+.instructor-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-top: 8px; }
+.instructor-grid h3 { font-size: 14px; margin: 0 0 6px; }

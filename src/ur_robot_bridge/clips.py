@@ -175,7 +175,8 @@ class ClipStore:
                 except (ClipError, OSError):
                     items.append({"name": path.stem, "kind": "damaged", "seconds": 0.0})
                     continue
-                items.append({"name": clip.name, "kind": clip.kind, "seconds": round(clip.seconds, 2)})
+                end = [round(v, 5) for v in clip.pose[-1]] if clip.pose else None
+                items.append({"name": clip.name, "kind": clip.kind, "seconds": round(clip.seconds, 2), "end": end})
             self._listing = items
             self._listing_key = key
         return list(self._listing)

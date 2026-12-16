@@ -23,7 +23,7 @@ from .clips import ClipError, ClipStore, check_name
 from . import kinematics, units
 from .config import Config
 from .driver.base import RobotDriver
-from .limits import GripperGate, MotionGate, MotionRefused
+from .limits import GripperGate, MotionGate, MotionRefused, TargetCheck, Verdict
 from .gripper import GripperDevice, describe
 from .messages import (
     ClipPlay,
@@ -36,10 +36,12 @@ from .messages import (
     Resume,
     Stop,
     Target,
+    WorkspaceQuery,
     gripper_message,
     parse_command,
     state_message,
     status_message,
+    workspace_message,
 )
 from .modes.clips import ClipPlayer, Recorder, clip_from_recording, pose_clip
 from .modes.follow import TURN_NOTICE, FollowMode, FollowState
@@ -48,6 +50,9 @@ from .rotation import Quat, matrix, quat_from_rotvec, tool_angles, tool_orientat
 log = logging.getLogger(__name__)
 
 REPEAT_STATUS_AFTER_S = 1.0
+
+# How many recent messages the window lists.
+RECENT_MESSAGES = 10
 
 # Wrist 3 turns from -360° to 360°. Starting beyond this, a session of turning
 # the tool can wind it to the limit.
@@ -76,6 +81,8 @@ class Bridge:
         self.player = ClipPlayer(self.gate, config, self.store, self._lock, self._event)
         self._events: collections.deque[str] = collections.deque(maxlen=50)
         self._start_warnings: list[str] = []
+        # The last messages received and what the bridge did with each, for the window.
+        self._recent: collections.deque[dict[str, Any]] = collections.deque(maxlen=RECENT_MESSAGES)
         self._loop: ServoLoop | None = None
         self._status = _StatusTracker(clock)
         self.messages_in = 0
@@ -123,55 +130,81 @@ class Bridge:
 
     # Messages
 
-    def handle(self, msg: Message) -> Message | None:
-        """Act on one incoming message. Returns a reply for the sender, or None."""
+    def handle(self, msg: Message, *, source: str = "sender") -> Message | None:
+        """Act on one incoming message. Returns a reply for the sender, or None.
+
+        Each message and what happened to it is kept for the window's list of
+        recent messages. source is "sender" or "window".
+        """
         self.messages_in += 1
         try:
             cmd = parse_command(msg)
         except MessageError as e:
             self.message_errors += 1
-            return status_message(f"Error: {e}")
+            reply = status_message(f"Error: {e}")
+            self._note(msg, str(reply.args[0]), source)
+            return reply
+        reply, result = self._dispatch(cmd)
+        if result is None:
+            result = str(reply.args[0]) if reply is not None else "Done"
+        self._note(msg, result, source)
+        return reply
 
+    def _note(self, msg: Message, result: str, source: str) -> None:
+        """Keep a message for the window. A stream of /target collapses into one row."""
+        now = self._clock()
+        args = [round(a, 2) if isinstance(a, float) else a for a in msg.args][:8]
+        with self._lock:
+            last = self._recent[-1] if self._recent else None
+            if last and msg.address == "/target" and last["address"] == "/target" and last["source"] == source:
+                last.update(args=args, result=result, t=now, count=last["count"] + 1)
+                return
+            self._recent.append({"address": msg.address, "args": args, "result": result, "t": now, "count": 1, "source": source})
+
+    def _dispatch(self, cmd) -> tuple[Message | None, str | None]:
+        """Act on a parsed message. Returns the reply and, when it differs, what happened."""
         with self._lock:
             match cmd:
                 case Target(point, angles):
                     if self.player.active or self._freedrive_recording():
                         self.follow.stats.ignored += 1  # another mode has the arm
-                        return None
-                    self.follow.on_target(point, self._clock(), angles)
+                        return None, "Ignored while a clip plays or a recording by hand is on"
+                    check = self.follow.on_target(point, self._clock(), angles)
                     if self.follow.turn_notice:
                         self._event(self.follow.turn_notice)
                         self.follow.turn_notice = None
-                    return None
+                    return None, _target_result(check, self.follow.last_angles)
+                case WorkspaceQuery():
+                    return workspace_message(self.config.limits.box_min, self.config.limits.box_max), "Sent the box"
                 case Stop():
                     self._stop_all("Stop message", by_sender=True)
                     if self.gate.sender_can_resume:
-                        return status_message("Stopped. Send /resume to continue.")
-                    return status_message("Stopped. Resume at the window to continue.")
+                        return status_message("Stopped. Send /resume to continue."), None
+                    return status_message("Stopped. Resume at the window to continue."), None
                 case Resume():
-                    return self._resume(by_sender=True)
+                    return self._resume(by_sender=True), None
                 case ClipStop():
                     if self.player.stop("Clip stopped"):
-                        return status_message("Clip stopped")
-                    return status_message("No clip is playing")
+                        return status_message("Clip stopped"), None
+                    return status_message("No clip is playing"), None
                 case ClipPlay(name, speed):
-                    return self._play(name, speed, pose_only=False)
+                    return self._play(name, speed, pose_only=False), None
                 case Move(point, angles, speed):
                     if self.player.active:
-                        return status_message("Error: a clip is playing. Send /clip/stop, then /move")
+                        return status_message("Error: a clip is playing. Send /clip/stop, then /move"), None
                     if self._freedrive_recording():
-                        return status_message("Error: recording by hand. Save or discard the recording first")
+                        return status_message("Error: recording by hand. Save or discard the recording first"), None
                     ok, text = self.follow.on_move(point, self._clock(), angles, speed)
                     if self.follow.turn_notice:
                         self._event(self.follow.turn_notice)
                         self.follow.turn_notice = None
-                    return status_message(text if ok else f"Cannot move: {text}")
+                    return status_message(text if ok else f"Cannot move: {text}"), None
                 case Pose(name, speed):
                     approach = None if speed is None else speed * self.config.limits.max_speed
-                    return self._play(name, 1.0, pose_only=True, approach_speed=approach)
+                    return self._play(name, 1.0, pose_only=True, approach_speed=approach), None
                 case Gripper(closed, speed, force):
-                    return self._gripper_move(closed, speed, force, from_window=False)
-        return None
+                    return self._gripper_move(closed, speed, force, from_window=False), None
+        return None, None
 
     def stop(self, reason: str = "Stop button") -> None:
         with self._lock:
@@ -380,7 +413,12 @@ class Bridge:
     # State out
 
     def snapshot(self) -> dict[str, Any]:
-        saved = self.store.list()  # reads files when the folder changes, so outside the lock
+        saved = [dict(i) for i in self.store.list()]  # reads files when the folder changes, so outside the lock
+        base = quat_from_rotvec(self.config.tool.orientation)
+        for item in saved:
+            end = item.get("end")
+            if end:  # where it ends, as the window shows it and as a /move would say it
+                item["angles"] = [round(v, 4) for v in tool_angles(base, quat_from_rotvec(tuple(end[3:])))]
         with self._lock:
             robot = self._driver.state()
             position = None
@@ -443,6 +481,10 @@ class Bridge:
                     "last_reject_reason": stats.last_reject_reason,
                 },
                 "messages": {"received": self.messages_in, "errors": self.message_errors},
+                "recent": [
+                    {**{k: v for k, v in r.items() if k != "t"}, "age": round(max(0.0, self._clock() - r["t"]), 1)}
+                    for r in reversed(self._recent)
+                ],
                 "servo": {
                     "rate_hz": self.config.servo.rate_hz,
                     "late_ticks": loop.late_ticks if loop else 0,
@@ -621,6 +663,22 @@ _MODE_TEXT = {
     "approach": "Moving slowly to the first target",
     "follow": "Following",
 }
+
+
+def _target_result(check: TargetCheck, angles: tuple) -> str:
+    """What happened to one /target, in words for the window's message list."""
+    if check.verdict is Verdict.REJECT:
+        return f"Refused: {check.reason}"
+    if check.verdict is Verdict.IGNORED:
+        return f"Ignored: {check.reason}"
+    sent, used = angles
+    held = [f"{units.cm(v):.1f}" for v in check.point or ()]
+    text = "Following" if check.verdict is Verdict.FOLLOW else "Approaching slowly"
+    if check.clamped:
+        text += f", held to the box at [{', '.join(held)}] cm"
+    if any(abs(a - b) > 1e-6 for a, b in zip(sent, used)):
+        text += ", angles held to " + ", ".join(f"{units.deg(a):.0f}°" for a in used)
+    return text
 
 
 def _axes(q: Quat) -> dict[str, list[float]]:

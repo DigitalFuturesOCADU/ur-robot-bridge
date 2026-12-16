@@ -43,6 +43,11 @@ class Target:
 
 
 @dataclass(frozen=True)
+class WorkspaceQuery:
+    """Ask for the workspace box. The bridge answers with /workspace."""
+
+
+@dataclass(frozen=True)
 class Move:
     """Go to one point and stop there, like a MoveL on the pendant."""
 
@@ -88,7 +93,7 @@ class Gripper:
     force: float = 1.0
 
 
-Command = Union[Target, Move, Pose, ClipPlay, ClipStop, Stop, Resume, Gripper]
+Command = Union[Target, Move, WorkspaceQuery, Pose, ClipPlay, ClipStop, Stop, Resume, Gripper]
 
 
 def parse_command(msg: Message) -> Command:
@@ -144,6 +149,9 @@ def parse_command(msg: Message) -> Command:
                 raise MessageError(f"{msg.address} takes optional speed and force, each 0 to 1")
             closed = 1.0 if msg.address == "/gripper/close" else 0.0
             return Gripper(closed, *(_number(v, msg.address) for v in a))
+        case "/workspace":
+            _no_args(msg)
+            return WorkspaceQuery()
         case "/stop":
             _no_args(msg)
             return Stop()
@@ -191,6 +199,11 @@ def state_message(
     x, y, z = (round(units.cm(v), 2) + 0.0 for v in position)
     yaw, tx, ty = (round(units.deg(v), 2) + 0.0 for v in (angles or (0.0, 0.0, 0.0)))  # + 0.0 drops -0.0
     return Message("/state", (x, y, z, mode, int(busy), yaw, tx, ty))
+
+
+def workspace_message(box_min, box_max) -> Message:
+    """The workspace box in cm: min x y z, then max x y z. Takes metres."""
+    return Message("/workspace", tuple(round(units.cm(v), 2) + 0.0 for v in (*box_min, *box_max)))
 
 
 def status_message(text: str) -> Message:

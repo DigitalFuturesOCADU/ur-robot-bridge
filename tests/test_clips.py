@@ -91,7 +91,9 @@ def test_clip_file_round_trip(tmp_path):
     back = store.load("sweep")
     assert back.kind == "clip" and len(back.q) == len(clip.q) and back.rate_hz == clip.rate_hz
     assert max(abs(a - b) for qa, qb in zip(back.q, clip.q) for a, b in zip(qa, qb)) < 1e-6
-    assert store.list() == [{"name": "sweep", "kind": "clip", "seconds": round(clip.seconds, 2)}]
+    listed = store.list()
+    assert listed == [{"name": "sweep", "kind": "clip", "seconds": round(clip.seconds, 2), "end": listed[0]["end"]}]
+    assert listed[0]["end"] == pytest.approx(list(clip.pose[-1]), abs=1e-4)
 
 
 def test_saving_over_a_name_needs_replace(tmp_path):

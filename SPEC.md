@@ -169,6 +169,8 @@ Draft. Names and ranges are placeholders. OSC and WebSocket carry the same messa
 | Out | `/gripper/state` | amount (0 open, 1 closed), holding, moving, ready (each 0 or 1) | Gripper fingers. Sent with `/state` when a gripper answers |
 | Out | `/touch` | kind, force (N) | push, tap, or lean (planned, not built) |
 | Out | `/status` | text | Connection, protective stop, errors |
+| In | `/workspace` | | Ask for the workspace box |
+| Out | `/workspace` | min x y z, max x y z (cm) | The workspace box. Sent to each WebSocket sender on connect, and in answer to `/workspace` |
 
 Each bridge drives one arm, so addresses carry no arm name.
 
@@ -203,7 +205,11 @@ Lessons from PrimusV3, where a Python server and separate browser windows had se
 - Student sketches in their own browser connect over WebSocket but never control the bridge's lifetime.
 - The window is a page served by the bridge at `/`, polling `/status` ten times a second. It shows the target (sim or robot) and address, connection state, robot mode and safety status, the status line, a 3D view (below), incoming message rate, WebSocket senders, clamping and rejection counts, the servo loop, config warnings, a gripper card (state, opening, Open, Close, a Close to slider, and Activate when needed), and a large Stop button. Space or Escape also press Stop. Resume is enabled only while stopped.
 - The 3D view draws the arm from its joint positions, the workspace box, the table with a 10 cm grid, and the base axes. It shows the tool with its recent path, the latest target, where a clamped target was sent from, the clip's planned path while one plays, and drop lines to the table for height. Drag turns it, scroll zooms, and Top, Front and Side give flat views for reading positions. It is a plain canvas with no 3D library. `/status` carries `arm` (base, joints, flange and TCP points from the bridge's UR10e model), `target` (as sent, as accepted, the filtered goal, and its age) and the planned clip path.
-- The filter can be tuned from the window while running. Changes are not saved. The window shows the `[filter]` lines to paste into the config.
+- Under the tool readout, a second line shows the tool as the pendant's Move screen does with Feature: Base, in millimetres with the rotation vector RX RY RZ in degrees. Students can match it against the pendant. **(to check the unit and orientation settings on the lab pendants)**
+- Try a point sends one `/move` from the window, with x y z in cm, an optional yaw and a speed choice. It shows the exact message text first, so students see what a sketch would send. It starts filled with the tool's position. It goes through `/api/move` and `Bridge.handle`, the same path as a sender's message, so all the same checks apply.
+- Last messages lists the 10 most recent messages, newest first, with their arguments as sent and what the bridge did: moved, held to the box, refused and why, ignored while stopped. A stream of `/target` collapses into one row with a count. Messages from the window are marked.
+- The poses and clips table shows where each one ends, in cm with yaw and tilt. Each pose has a Copy /move button, which copies it as a `/move` message to paste into a sketch.
+- An Instructor section, collapsed by default, holds the filter tuning, the ignored and error counters, the OSC out port and the servo loop. The filter can be tuned there while running. Changes are not saved. It shows the `[filter]` lines to paste into the config.
 - The window's Poses and clips card records, saves, discards, saves poses, and plays saved clips with a speed slider. It shows the clips folder. While typing a name, Space types a space; Escape still stops.
 - The page and its files are sent with `Cache-Control: no-cache`, so a browser or the window never runs an old page against a newer bridge.
 - The window's buttons use POST requests under `/api/`. Only the bridge's own page, or programs that send no Origin header, may use them, and each request needs an `X-Bridge-Control` header. A page on another site, or a student's page on another localhost port, cannot stop, retune or quit the bridge. Senders use `/stop` and `/resume` messages instead.

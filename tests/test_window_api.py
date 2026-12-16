@@ -7,6 +7,7 @@ import pytest
 
 from ur_robot_bridge import instance
 from ur_robot_bridge.servers import CONTROL_HEADER, Servers, control_allowed
+from ur_robot_bridge.window_api import WindowApi
 
 from .test_servers import Running
 
@@ -62,9 +63,13 @@ def test_stop_and_resume_buttons():
                 assert (await resp.json())["ok"]
             assert r.bridge.gate.latched
             assert r.bridge.gate.latch_reason == "Stop button"
-            async with s.post(url(r, "/api/resume"), headers=CONTROL) as resp:
-                body = await resp.json()
-            assert body == {"ok": True, "status": "Resumed"}
+            # Resume is not on HTTP, whatever headers a program sends.
+            for headers in (CONTROL, {**CONTROL, "Origin": url(r, "")}):
+                async with s.post(url(r, "/api/resume"), headers=headers) as resp:
+                    assert resp.status in (404, 405)
+            assert r.bridge.gate.latched
+            # The window resumes through pywebview's js_api.
+            assert WindowApi(r.bridge).resume() == {"ok": True, "status": "Resumed"}
             assert not r.bridge.gate.latched
 
     asyncio.run(go())
@@ -74,7 +79,7 @@ def test_control_from_a_student_page_is_refused():
     async def go():
         async with Running() as r, aiohttp.ClientSession() as s:
             headers = {**CONTROL, "Origin": "http://localhost:8000"}
-            paths = ("/api/stop", "/api/resume", "/api/filter", "/api/shutdown", "/api/clip/record",
+            paths = ("/api/stop", "/api/filter", "/api/shutdown", "/api/clip/record",
                      "/api/clip/save", "/api/clip/discard", "/api/clip/pose", "/api/clip/play", "/api/clip/stop")
             for path in paths:
                 async with s.post(url(r, path), headers=headers, json={}) as resp:
@@ -175,3 +180,18 @@ def test_clip_buttons_record_save_and_play():
             assert [c["name"] for c in snap["clips"]["saved"]] == ["home"]
 
     asyncio.run(go())
+
+
+def test_the_window_api_exposes_only_resume():
+    from .test_bridge import make_bridge
+
+    bridge, driver, clock = make_bridge()
+    api = WindowApi(bridge)
+    public = [n for n in dir(api) if not n.startswith("_")]
+    assert public == ["resume"]  # pywebview exposes public names only
+    bridge.stop("Stop button")
+    assert api.resume() == {"ok": True, "status": "Resumed"}
+    driver.trigger_protective_stop()
+    bridge.tick()
+    reply = api.resume()
+    assert not reply["ok"] and reply["status"].startswith("Cannot resume")

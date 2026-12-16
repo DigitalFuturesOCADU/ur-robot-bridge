@@ -271,7 +271,16 @@ def _run_window(bridge: Bridge, config, driver_name: str) -> int:
         return _fail(message, window=True)
 
     title = f"ur-robot-bridge: {config.robot.name} ({driver_name})"
-    win = webview.create_window(title, f"http://127.0.0.1:{config.ports.http}/", width=980, height=860, min_size=(520, 600))
+    from .window_api import WindowApi
+
+    win = webview.create_window(
+        title,
+        f"http://127.0.0.1:{config.ports.http}/",
+        js_api=WindowApi(bridge),  # Resume lives here, not on HTTP
+        width=980,
+        height=860,
+        min_size=(520, 600),
+    )
     holder["window"] = win
 
     def on_closing():

@@ -104,7 +104,6 @@ class Servers:
         app.router.add_get("/status", self._status)
         app.router.add_get("/ws", self._ws)
         app.router.add_post("/api/stop", self._api_stop)
-        app.router.add_post("/api/resume", self._api_resume)
         app.router.add_post("/api/filter", self._api_filter)
         app.router.add_post("/api/shutdown", self._api_shutdown)
         app.router.add_post("/api/clip/record", self._api_record)
@@ -195,12 +194,6 @@ class Servers:
         self._check_control(request)
         self._bridge.stop("Stop button")
         return web.json_response({"ok": True, "status": "Stopped"})
-
-    async def _api_resume(self, request: web.Request) -> web.Response:
-        self._check_control(request)
-        reply = self._bridge.resume()
-        text = str(reply.args[0])
-        return web.json_response({"ok": text == "Resumed", "status": text})
 
     async def _api_filter(self, request: web.Request) -> web.Response:
         self._check_control(request)

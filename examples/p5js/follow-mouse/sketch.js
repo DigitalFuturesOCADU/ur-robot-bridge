@@ -4,6 +4,8 @@
 // the canvas, the sketch sends its position as a /target every frame. The
 // slider sets the height. Move the mouse off the canvas and the targets stop,
 // so the bridge's watchdog pauses the arm. Space sends /stop, R sends /resume.
+// /resume only clears a stop this sketch made with /stop. A stop pressed in the
+// bridge's window, or one from the robot, is cleared in the window.
 //
 // Targets are in centimetres in the robot's base frame, the same axes and
 // origin as the pendant's Base view. The pendant shows millimetres, so divide

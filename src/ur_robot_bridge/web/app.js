@@ -32,7 +32,21 @@ async function control(path, body) {
 }
 
 $("stop").addEventListener("click", () => control("/api/stop"));
-$("resume").addEventListener("click", () => control("/api/resume"));
+// Resume is not on HTTP. Only the bridge's own window can call it, through
+// pywebview, so no sketch or other program can clear a stop made here.
+$("resume").addEventListener("click", async () => {
+  const api = window.pywebview && window.pywebview.api;
+  if (!api || !api.resume) {
+    $("control-reply").textContent = "Resume works only in the bridge's own window.";
+    return;
+  }
+  try {
+    const data = await api.resume();
+    $("control-reply").textContent = data.status || "";
+  } catch (e) {
+    $("control-reply").textContent = "The bridge did not answer";
+  }
+});
 document.addEventListener("keydown", (e) => {
   // Space stops the arm, except while typing in a text field. Escape always does.
   const typing = e.target instanceof HTMLInputElement && e.target.type === "text";
@@ -209,7 +223,8 @@ function render(s) {
   const amber = s.busy || s.mode === "record" || s.mode === "paused";
   state.className = `state ${s.latched ? "stopped" : s.mode === "follow" ? "ok" : amber ? "busy" : ""}`;
   let detail = "";
-  if (s.latched) detail = "Targets are ignored until you press Resume or a sender sends /resume.";
+  if (s.latched && s.sender_can_resume) detail = "A sender sent /stop. Targets are ignored until you press Resume or the sender sends /resume.";
+  else if (s.latched) detail = "Targets are ignored until you press Resume. Only this window can clear this stop.";
   else if (s.mode === "approach") detail = "The sender should hold still until this says Following.";
   else if (s.mode === "clip") detail = "Targets are ignored while a clip plays. Send /clip/stop to stop it.";
   else if (s.mode === "record") detail = "Freedrive is on. Guide the arm by hand, then Save or Discard.";

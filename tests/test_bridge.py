@@ -204,3 +204,99 @@ def test_wrist3_far_from_zero_is_warned_about_at_start():
     assert any(w.startswith("Wrist 3 is at") for w in bridge.snapshot()["warnings"])
     bridge2, _, _ = make_bridge()
     assert not any(w.startswith("Wrist 3") for w in bridge2.snapshot()["warnings"])
+
+
+# Who can clear a stop. A sender's /resume clears only a stop that a sender's
+# /stop made. Every other stop is cleared at the window.
+
+WINDOW_ONLY = "Cannot resume: Stopped at the window or by the robot"
+
+
+def _sender_resume(bridge):
+    return bridge.handle(Message("/resume")).args[0]
+
+
+def test_a_sender_can_clear_its_own_stop():
+    bridge, driver, clock = make_bridge()
+    run(bridge, clock, 0.2, target=(0, -65, 40))
+    assert bridge.handle(Message("/stop")).args[0] == "Stopped. Send /resume to continue."
+    assert bridge.snapshot()["sender_can_resume"]
+    assert _sender_resume(bridge) == "Resumed"
+
+
+def test_a_sender_cannot_clear_a_window_stop():
+    bridge, driver, clock = make_bridge()
+    run(bridge, clock, 0.2, target=(0, -65, 40))
+    bridge.stop("Stop button")
+    assert not bridge.snapshot()["sender_can_resume"]
+    assert _sender_resume(bridge).startswith(WINDOW_ONLY)
+    assert bridge.mode == "stopped"
+    n = len(driver.setpoints)
+    run(bridge, clock, 0.3, target=(0, -65, 40))
+    assert len(driver.setpoints) == n  # still stopped
+    assert bridge.resume().args == ("Resumed",)  # the window can
+    run(bridge, clock, 0.3, target=(0, -65, 40))
+    assert bridge.mode == "follow"
+
+
+def test_a_window_stop_wins_over_a_sender_stop_either_way_round():
+    bridge, driver, clock = make_bridge()
+    bridge.handle(Message("/stop"))
+    bridge.stop("Stop button")
+    assert _sender_resume(bridge).startswith(WINDOW_ONLY)
+    bridge.resume()
+
+    bridge.stop("Stop button")
+    assert bridge.handle(Message("/stop")).args[0] == "Stopped. Resume at the window to continue."
+    assert _sender_resume(bridge).startswith(WINDOW_ONLY)
+    assert bridge.resume().args == ("Resumed",)
+    # After the window resumes, the next sender stop is the sender's again.
+    bridge.handle(Message("/stop"))
+    assert _sender_resume(bridge) == "Resumed"
+
+
+def test_a_sender_cannot_clear_a_protective_stop_after_the_pendant_does():
+    bridge, driver, clock = make_bridge()
+    run(bridge, clock, 0.2, target=(0, -65, 40))
+    driver.trigger_protective_stop()
+    run(bridge, clock, 0.1, target=(0, -65, 40))
+    driver.clear_protective_stop()  # cleared on the pendant
+    assert _sender_resume(bridge).startswith(WINDOW_ONLY)
+    assert bridge.resume().args == ("Resumed",)
+
+
+def test_a_sender_cannot_clear_a_lost_connection_stop():
+    bridge, driver, clock = make_bridge()
+    run(bridge, clock, 0.2, target=(0, -65, 40))
+    driver.drop_connection()
+    run(bridge, clock, 0.1, target=(0, -65, 40))
+    assert bridge.gate.latched
+    driver.connect()
+    assert _sender_resume(bridge).startswith(WINDOW_ONLY)
+
+
+def test_a_sender_cannot_clear_an_internal_error_stop():
+    bridge, driver, clock = make_bridge()
+    run(bridge, clock, 0.2, target=(0, -65, 40))
+    bridge.fault(RuntimeError("test"))
+    assert bridge.gate.latch_reason == "Internal error: test"
+    assert _sender_resume(bridge).startswith(WINDOW_ONLY)
+    assert bridge.resume().args == ("Resumed",)
+
+
+def test_a_sender_cannot_clear_a_gate_refusal():
+    bridge, driver, clock = make_bridge()
+    run(bridge, clock, 0.2, target=(0, -65, 40))
+    # A setpoint the gate refuses (here not a number) is a bug, so the gate latches.
+    try:
+        bridge.gate.servo_to((float("nan"), -0.65, 0.4), bridge.follow._turn.orientation)
+    except Exception:
+        pass
+    assert bridge.gate.latched
+    assert _sender_resume(bridge).startswith(WINDOW_ONLY)
+
+
+def test_a_sender_stop_reply_tells_a_window_stop_apart():
+    bridge, driver, clock = make_bridge()
+    bridge.stop("Stop button")
+    assert "Resume at the window" in bridge.handle(Message("/stop")).args[0]

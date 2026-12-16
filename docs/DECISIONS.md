@@ -57,7 +57,8 @@ Decisions made during planning in November 2026, with the reasoning, so later wo
 | Start-up warns when wrist 3 is more than 180° from 0° | Turning the tool can wind wrist 3 to its limit within a session or two, which ends in a protective stop. |
 | Saving a pose past the `/target` angle limits works, and says so | Poses keep what the hands made. The warning explains why the next `/target` turns the tool back. |
 | `/move` will run to its end without the sender watchdog | Chosen by the maintainer. A one-shot move like a pendant MoveL has a known end, as `/pose` does. `/stop`, the window's Stop and the robot-side watchdog still apply. Not built yet. |
-| Only the window clears a stop made at the window or by the robot | Chosen by the maintainer. A sketch's `/resume` should not undo a Stop someone pressed because something looked wrong. A sender can still clear its own `/stop`. Not built yet. |
+| Only the window clears a stop made at the window or by the robot | Chosen by the maintainer. A sketch's `/resume` should not undo a Stop someone pressed because something looked wrong. A sender can still clear its own `/stop`. |
+| The window resumes through pywebview's `js_api`, not HTTP | Any local program can send the control header and fake an Origin, so an HTTP resume could be called by a student script. The js_api reaches only the native window's page. Stop stays on HTTP, since stopping from anywhere is fine. |
 | The window's pendant readout uses RX RY RZ in degrees | Chosen by the maintainer, to match what students copy from the pendant. Messages keep yaw and tilt. |
 | Students do not edit the config | Chosen by the maintainer. The resting orientation and box values stay out of the student guide. |
 | Docs say "the pendant's Base axes, in centimetres", not "the same numbers" | The pendant shows millimetres. The old wording invited students to type -650 for -65 cm. |

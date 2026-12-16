@@ -321,6 +321,9 @@ class MotionGate:
         self.dt = config.servo.dt
         self.latched = False
         self.latch_reason = ""
+        # True only while every latching stop since the last resume came from a
+        # sender's /stop. Any other stop must be cleared at the window.
+        self.sender_can_resume = False
         self.stop_count = 0
         self.last_stop_reason = ""
         self._tcp_checked = False
@@ -523,8 +526,12 @@ class MotionGate:
         except Exception:
             pass
 
-    def stop(self, reason: str, *, latch: bool) -> None:
-        """Stop motion. Never raises. A latched stop needs resume()."""
+    def stop(self, reason: str, *, latch: bool, by_sender: bool = False) -> None:
+        """Stop motion. Never raises. A latched stop needs resume().
+
+        by_sender marks a stop a sender asked for with /stop, which a sender's
+        /resume may clear. Every other latching stop is cleared at the window.
+        """
         self.set_freedrive(False)
         try:
             self._driver.servo_stop(self._cfg.limits.max_accel)
@@ -536,11 +543,15 @@ class MotionGate:
         self.stop_count += 1
         self.last_stop_reason = reason
         if latch:
+            self.sender_can_resume = by_sender and (self.sender_can_resume or not self.latched)
             self.latched = True
             self.latch_reason = reason
 
-    def resume(self) -> None:
-        """Clear a latched stop. Refuses while the robot cannot move."""
+    def resume(self, *, by_sender: bool = False) -> None:
+        """Clear a latched stop. Refuses while the robot cannot move, and refuses
+        a sender unless the stop came only from senders."""
+        if by_sender and self.latched and not self.sender_can_resume:
+            raise MotionRefused(f"Stopped at the window or by the robot ({self.latch_reason}). Resume there")
         state = self._driver.state()
         if not state.connected:
             raise MotionRefused("Not connected to the robot")
@@ -550,6 +561,7 @@ class MotionGate:
             self.check_tcp()
         self.latched = False
         self.latch_reason = ""
+        self.sender_can_resume = False
 
     def _require_can_move(self) -> None:
         if self.latched:

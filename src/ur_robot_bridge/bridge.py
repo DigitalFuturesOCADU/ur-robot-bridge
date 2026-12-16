@@ -143,10 +143,12 @@ class Bridge:
                         self.follow.turn_notice = None
                     return None
                 case Stop():
-                    self._stop_all("Stop message")
-                    return status_message("Stopped. Send /resume to continue.")
+                    self._stop_all("Stop message", by_sender=True)
+                    if self.gate.sender_can_resume:
+                        return status_message("Stopped. Send /resume to continue.")
+                    return status_message("Stopped. Resume at the window to continue.")
                 case Resume():
-                    return self._resume()
+                    return self._resume(by_sender=True)
                 case ClipStop():
                     if self.player.stop("Clip stopped"):
                         return status_message("Clip stopped")
@@ -163,10 +165,11 @@ class Bridge:
         with self._lock:
             self._stop_all(reason)
 
-    def _stop_all(self, reason: str) -> None:
+    def _stop_all(self, reason: str, *, by_sender: bool = False) -> None:
         """Stop and latch, whatever is moving the arm. Freedrive ends too.
-        A gripper move in progress stops where it is, keeping any grip."""
-        self.follow.stop(reason)
+        A gripper move in progress stops where it is, keeping any grip.
+        Only a stop a sender asked for (by_sender) can be cleared by a sender."""
+        self.follow.stop(reason, by_sender=by_sender)
         if self.gripper is not None:
             self.gripper.hold()
         self.player.cancel()
@@ -266,6 +269,7 @@ class Bridge:
         (log.warning if text.startswith("Error") else log.info)("%s", text)
 
     def resume(self) -> Message:
+        """Resume from the window, which can clear any stop."""
         with self._lock:
             return self._resume()
 
@@ -281,9 +285,9 @@ class Bridge:
             self.follow.filter.tune(float(min_cutoff), float(beta))
         log.info("Filter set to min_cutoff %.3g, beta %.3g", min_cutoff, beta)
 
-    def _resume(self) -> Message:
+    def _resume(self, *, by_sender: bool = False) -> Message:
         try:
-            self.follow.resume()
+            self.follow.resume(by_sender=by_sender)
         except MotionRefused as e:
             return status_message(f"Cannot resume: {e}")
         return status_message("Resumed")
@@ -411,6 +415,7 @@ class Bridge:
                 "target": self._target_info(),
                 "latched": self.gate.latched,
                 "latch_reason": self.gate.latch_reason,
+                "sender_can_resume": self.gate.sender_can_resume,
                 "stop_count": self.gate.stop_count,
                 "last_stop_reason": self.gate.last_stop_reason,
                 "targets": {

@@ -167,9 +167,9 @@ class FollowMode:
     def filter(self) -> OneEuro3:
         return self._filter
 
-    def stop(self, reason: str = "Stop requested") -> None:
+    def stop(self, reason: str = "Stop requested", *, by_sender: bool = False) -> None:
         """Stop and latch. Targets are ignored until resume()."""
-        self._gate.stop(reason, latch=True)
+        self._gate.stop(reason, latch=True, by_sender=by_sender)
         self._to_idle()
 
     def release(self) -> None:
@@ -178,8 +178,8 @@ class FollowMode:
             self._gate.finish()
         self._to_idle()
 
-    def resume(self) -> None:
-        self._gate.resume()
+    def resume(self, *, by_sender: bool = False) -> None:
+        self._gate.resume(by_sender=by_sender)
 
     def _to_idle(self) -> None:
         self.state = FollowState.IDLE

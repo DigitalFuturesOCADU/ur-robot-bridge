@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>UR Robot Bridge starter</title>
+  <style>
+    body { margin: 0; overflow: hidden; font-family: system-ui, sans-serif; }
+    #panel { position: absolute; top: 12px; left: 12px; padding: 10px 12px; background: rgba(255, 255, 255, 0.85); border-radius: 6px; }
+    #info { margin: 8px 0 0; font: 13px/1.4 system-ui, sans-serif; white-space: pre; }
+    .labels { position: absolute; top: 0; left: 0; pointer-events: none; }
+    .axis { font: 12px system-ui, sans-serif; font-weight: 600; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="panel">
+    <label><input type="checkbox" id="drive"> Drive</label>
+    <button id="stop">Stop</button>
+    <button id="resume">Resume</button>
+    <pre id="info"></pre>
+  </div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

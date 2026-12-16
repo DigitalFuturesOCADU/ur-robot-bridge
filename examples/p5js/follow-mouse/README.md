@@ -2,12 +2,7 @@
 
 Moves the arm's tool to follow the mouse, inside the workspace box.
 
-1. Start the bridge. For now it runs against the fake robot:
-
-   ```bash
-   uv run ur-robot-bridge --config config/arm-a.example.toml --fake
-   ```
-
+1. Open UR Robot Bridge. On a laptop without an arm it runs the fake robot.
 2. Open `index.html` in a browser, or paste `sketch.js` into the [p5.js editor](https://editor.p5js.org) and switch the editor to p5.js 2.x.
 3. Move the mouse over the canvas. The orange ring is the target you send. The green dot is where the tool is, from the bridge's `/state` messages.
 

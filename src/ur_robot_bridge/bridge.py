@@ -68,6 +68,9 @@ REPEAT_STATUS_AFTER_S = 1.0
 
 # How many recent messages the window lists.
 RECENT_MESSAGES = 10
+# After the bridge stalls, streamed targets are dropped this long, while the
+# ones that queued up during the stall are read and thrown away.
+STALL_HOLD_S = 0.5
 
 # Wrist 3 turns from -360° to 360°. Starting beyond this, a session of turning
 # the tool can wind it to the limit.
@@ -108,6 +111,9 @@ class Bridge:
         # The last messages received and what the bridge did with each, for the window.
         self._recent: collections.deque[dict[str, Any]] = collections.deque(maxlen=RECENT_MESSAGES)
         self._loop: ServoLoop | None = None
+        # When the servo loop last ran, to notice when the whole bridge stalled.
+        self._last_tick: float | None = None
+        self._stream_held_until = float("-inf")
         self._status = _StatusTracker(clock)
         self.messages_in = 0
         self.message_errors = 0
@@ -195,6 +201,9 @@ class Bridge:
         with self._lock:
             match cmd:
                 case Target(point, angles):
+                    if self._stream_held():
+                        self.follow.stats.ignored += 1
+                        return None, STALL_DROPPED
                     if self.player.active or self._freedrive_recording():
                         self.follow.stats.ignored += 1  # another mode has the arm
                         return None, "Ignored while a clip plays or a recording by hand is on"
@@ -204,6 +213,9 @@ class Bridge:
                         self.follow.turn_notice = None
                     return None, _target_result(check, self.follow.last_angles)
                 case Look(point, distance, roll):
+                    if self._stream_held():
+                        self.follow.stats.ignored += 1
+                        return None, STALL_DROPPED
                     if self.player.active or self._freedrive_recording():
                         self.follow.stats.ignored += 1
                         return None, "Ignored while a clip plays or a recording by hand is on"
@@ -385,7 +397,10 @@ class Bridge:
 
     def tick(self) -> None:
         with self._lock:
-            self.follow.tick(self._clock())
+            now = self._clock()
+            self._check_stall(now)
+            self._last_tick = now
+            self.follow.tick(now)
             if self.follow.move_event:
                 self._event(self.follow.move_event)
                 self.follow.move_event = None
@@ -395,6 +410,30 @@ class Bridge:
             self._watch_for_the_pendant()
             if self.gripper is not None:
                 self._hold_gripper_when_the_arm_halts()
+
+    def _check_stall(self, now: float) -> None:
+        """Notice when the servo loop has not run for longer than the watchdog
+        timeout, which happens when the computer is overloaded or the process
+        was frozen. Messages queue up meanwhile and arrive in a burst after, so
+        a stream is paused and the targets that queued up are dropped. Checked
+        from both threads, since either may run first after the stall."""
+        if self._last_tick is None:
+            return
+        gap = now - self._last_tick
+        if gap <= self.config.limits.watchdog_s:
+            return
+        self._last_tick = now  # said once per stall
+        self._stream_held_until = now + STALL_HOLD_S
+        text = f"The bridge stalled for {gap:.1f} s, so targets sent meanwhile were dropped"
+        if self.follow.state in (FollowState.APPROACH, FollowState.FOLLOW):
+            self.follow.pause(text)  # reported as Paused with this reason
+        else:
+            self._event(text)
+
+    def _stream_held(self) -> bool:
+        now = self._clock()
+        self._check_stall(now)
+        return now < self._stream_held_until
 
     def _watch_for_the_pendant(self) -> None:
         """Jogging or running a program on the pendant ends the bridge's control
@@ -872,6 +911,7 @@ FILTER_RANGES = {"min_cutoff": (0.05, 10.0), "beta": (0.0, 10.0)}
 
 # Messages sent many times a second, kept as one row in the window's list.
 STREAMED = ("/target", "/look")
+STALL_DROPPED = "Dropped: it came in just after the bridge stalled"
 
 # The smallest working area, on each side.
 MIN_AREA_SIDE = 0.05  # m

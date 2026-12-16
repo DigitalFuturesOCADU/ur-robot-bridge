@@ -2,12 +2,7 @@
 
 Sends one `/move` message. The arm goes to the point in a straight line and stops there, like a MoveL on the pendant.
 
-1. Start the bridge. For now it runs against the fake robot:
-
-   ```bash
-   uv run ur-robot-bridge --config config/arm-a.example.toml --fake
-   ```
-
+1. Open UR Robot Bridge. On a laptop without an arm it runs the fake robot.
 2. Open `index.html` in a browser, or paste `sketch.js` into the [p5.js editor](https://editor.p5js.org) and switch the editor to p5.js 2.x.
 3. Type x, y and z in centimetres, or click the canvas to pick x and y. Press Send /move.
 

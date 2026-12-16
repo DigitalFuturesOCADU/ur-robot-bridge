@@ -27,13 +27,9 @@ Photos of the gripper at each of these are to come.
 
 ## 2. Start the bridge and read the window
 
-Until the app is packaged, start it from this folder against the fake robot:
+Open **UR Robot Bridge**. On macOS, install it from the DMG by dragging it to Applications. A Windows version is to come.
 
-```bash
-uv run ur-robot-bridge --config config/arm-a.example.toml --fake
-```
-
-The fake robot moves exactly as told, so you can try everything without the arm. In the lab, an instructor starts the bridge on the arm's laptop.
+On your own laptop it runs a **fake robot**, and the window says so under the arm's name. The fake robot moves exactly as told, so you can try everything without the arm. In the lab, the arm's laptop has the arm's settings, and the same app drives the real arm. The first time it connects, macOS asks whether it may use the local network. Allow it.
 
 The window has:
 
@@ -119,5 +115,11 @@ if (msg.args[0].startsWith("At pose")) goNext();
 - **When someone jogs on the pendant**, the bridge stops too. Press Resume in the window to hand control back.
 - **The pendant's speed slider does not slow the bridge.** Keep it at 100%. The window warns when it is lower.
 - **The emergency stop on the pendant** is always there. Know where it is before you run anything.
+
+## 8. Start your own project
+
+[templates/](../templates/) has a starter for each tool: p5.js, Processing, TouchDesigner, Unity, Blender, Python and three.js. Copy the folder for your tool and work in the copy. Each starter connects to the bridge, shows what the arm is doing, has a Stop, and only drives after you turn Drive on. You change one function, the one that makes the next point.
+
+Each starter also has an `AGENTS.md`. It tells a coding agent such as Claude Code, Codex or Cursor how the bridge works: the messages, centimetres and degrees, the box, how fast to send, and what never to do. Keep it in your project folder, and the agent reads it before writing code. [examples/](../examples/) has finished sketches for each tool to learn from.
 
 **The bridge is not a safety system.** It keeps the tool in a box, caps speed, and stops when messages stop, but it runs on a laptop and can be wrong. Safety comes from the robot's own safety settings, the lab's risk assessment, and someone at the arm watching. Run new code against the fake robot first, then on the arm with an instructor.

@@ -2,12 +2,7 @@
 
 Sends a new point every two seconds as a `/move`. The arm goes to each one and holds until the next. Any program that makes points over time, from a timer, a dataset, or a slow sensor, can work this way.
 
-1. Start the bridge. For now it runs against the fake robot:
-
-   ```bash
-   uv run ur-robot-bridge --config config/arm-a.example.toml --fake
-   ```
-
+1. Open UR Robot Bridge. On a laptop without an arm it runs the fake robot.
 2. Open `index.html` in a browser, or paste `sketch.js` into the [p5.js editor](https://editor.p5js.org) and switch the editor to p5.js 2.x.
 3. Press Start. Pause stops sending, and the arm holds at its last point. Stop the arm sends `/stop`, and Start clears it with `/resume`. A stop made in the bridge's window is cleared there.
 

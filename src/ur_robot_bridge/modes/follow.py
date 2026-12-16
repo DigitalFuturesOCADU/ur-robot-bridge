@@ -307,9 +307,7 @@ class FollowMode:
             self._tick_move()
             return
         if self._watchdog.expired(now):
-            self._gate.stop("No targets for the watchdog timeout", latch=False)
-            self._to_idle()
-            self.state = FollowState.PAUSED
+            self.pause("No targets for the watchdog timeout")
             return
         speed = self._limits.approach_speed if self.state is FollowState.APPROACH else self._limits.max_speed
         orientation = self._step_turn()
@@ -379,6 +377,12 @@ class FollowMode:
         """Stop and latch. Targets are ignored until resume()."""
         self._gate.stop(reason, latch=True, by_sender=by_sender)
         self._to_idle()
+
+    def pause(self, reason: str) -> None:
+        """Stop without latching. The next target starts a new run from where the tool is."""
+        self._gate.stop(reason, latch=False)
+        self._to_idle()
+        self.state = FollowState.PAUSED
 
     def release(self) -> None:
         """Hand the arm to another mode. Ends a run without latching or counting a stop."""

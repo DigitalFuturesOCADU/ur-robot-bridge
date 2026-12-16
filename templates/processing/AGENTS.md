@@ -1,0 +1,93 @@
+# Processing project for UR Robot Bridge
+
+A Processing (Java mode) sketch that moves a robot arm through UR Robot Bridge. `ur_bridge_starter/ur_bridge_starter.pde` talks to the bridge over OSC with the oscP5 library, shows the robot's state, and has Drive and Stop. The motion comes from `nextTarget()`, which returns a point in centimetres or `null`.
+
+<!-- bridge:start (copied from templates/_shared/bridge.md by scripts/sync_templates.py, edit it there) -->
+
+## The robot and the bridge
+
+This project drives a real Universal Robots UR10e arm, which weighs 33 kg and reaches 1.3 m. The program you write never talks to the robot. It sends short messages to **UR Robot Bridge**, an app running on the same laptop. The bridge holds the tool inside a box above the table, caps its speed, and stops the arm when messages stop. It is not a safety system. A person stands at the arm with the window's Stop button and the pendant's emergency stop.
+
+Open the bridge app before running this project. On a laptop without an arm, it runs a fake robot that moves exactly as told and draws it in its window, so everything can be tried away from the lab.
+
+## Rules for coding agents
+
+- **Only send the messages listed below.** Never invent an address, and never connect to the robot directly: no `ur_rtde`, no RTDE, no ports 29999, 30001 to 30004, and no robot IP address. Everything goes through the bridge on this laptop.
+- **Never edit the bridge's config or try to get around its limits** (box, speed, step size, watchdog). If a limit gets in the way, say so to the student and stop.
+- **Centimetres and degrees, in the robot's base frame.** Not metres, not millimetres. The pendant shows millimetres, so divide its numbers by 10. Most of the box has negative y: the table is in front of the robot, in the -y direction.
+- **Map inputs into the box the bridge reports.** It sends the box as `/workspace` when a WebSocket connects, and in reply to `/workspace` over OSC. Do not hard-code a bigger range. Points outside are held at the nearest face of the box.
+- **Stream `/target` or `/look` at 20 to 60 messages a second**, at a steady rate, in small steps. A jump of more than 5 cm between two targets is refused. Stop sending to pause the arm. After a quarter of a second with no targets it pauses where it is.
+- **The arm trails a stream** by a few centimetres, more when it moves fast, because the bridge smooths targets. To end a stream at a point, keep sending that point until `/state` shows the tool there. Stopping as soon as the last point is sent leaves the arm short of it.
+- **Use `/move` for single points.** Wait for `/status` to say `Arrived` (or for `busy` in `/state` to go to 0) before sending the next one. A new `/move` replaces the one under way.
+- **Smooth noisy input** (cameras, sensors, audio) before sending it, for example with a moving average or `lerp` toward the new value. Jittery targets make a jittery arm.
+- **Always give the person a way to stop.** A Stop button or the space bar that sends `/stop`. A Resume button may send `/resume`, which clears only a stop this program made. Never send `/resume` automatically.
+- **Show what the robot is doing.** Read `/state` and `/status` and show the mode and the last status text somewhere the person can see it.
+- **One program drives at a time.** Two programs sending targets at once fight over the arm.
+- **Test against the fake robot first**, and keep the window open to see the box and the last messages.
+
+## Coordinates
+
+| Axis | Direction, seen from the robot's base | Typical lab box |
+|---|---|---|
+| x | sideways along the table | -40 to 40 cm |
+| y | toward the table is negative | -90 to -40 cm |
+| z | up from the base, the table top is about 5 cm | 15 to 65 cm |
+
+The box is set per arm. Always use the one the bridge reports, as above.
+
+The tool angle is in degrees, starting from fingers pointing straight down. **yaw** turns the tool about the vertical, up to 90° either way, positive anticlockwise seen from above. **tilt_x** and **tilt_y** lean it about the base x and y axes, up to 30° either way.
+
+## Messages
+
+| Send | Arguments | What it does |
+|---|---|---|
+| `/move` | x y z, then optionally yaw, or yaw tilt_x tilt_y, then optionally speed | Go to one point in a straight line and stop there. Default 5 cm/s. Speed is 0 to 1 of the 25 cm/s cap |
+| `/target` | x y z, then optionally yaw, or yaw tilt_x tilt_y | Follow a live stream of points, 20 to 60 a second |
+| `/look` | look point x y z, distance, optionally roll | Point the tool at a point from that far away, like a desk lamp. Stream it like `/target` |
+| `/look/axis` | `+x` `-x` `+y` `-y` `+z` `-z`, optionally object length | Which tool axis looks, and how far a held object reaches past the gripper tip. Only while the arm is still |
+| `/pose` | name, optionally speed | Go to a pose saved in the bridge's window |
+| `/clip/play` | name, optionally speed | Play a clip recorded in the window |
+| `/clip/stop` | | Stop a clip and hold |
+| `/gripper` | amount (0 open, 1 closed), optionally speed and force | Move the fingers |
+| `/gripper/open`, `/gripper/close` | optionally speed and force | Open or close fully |
+| `/stop` | | Stop the arm |
+| `/resume` | | Clear a stop this program's own `/stop` made |
+| `/workspace` | | Ask for the working area |
+| `/workspace/set` | x0 y0 z0 x1 y1 z1 | Make the working area smaller, only while the arm is still and with the tool inside |
+| `/workspace/reset` | | Back to the full working area |
+
+| Receive | Arguments | When |
+|---|---|---|
+| `/state` | x y z, mode, busy (0 or 1), yaw, tilt_x, tilt_y | 30 times a second. Mode is idle, move, approach, follow, paused, clip, record or stopped |
+| `/status` | text | When something changes, and in reply to every message except `/target`, `/look` and the `/workspace` messages, which get `/workspace` back unless refused. For example `Moving to ...`, `Arrived at ...`, `Cannot move: ...` |
+| `/gripper/state` | amount, holding, moving, ready | With `/state`, when a gripper is fitted |
+| `/workspace` | min x y z, max x y z | When a WebSocket connects, and in reply to the `/workspace` messages |
+
+## Connecting
+
+- **WebSocket** at `ws://localhost:8765/ws`. Each message is JSON text, `{"address": "/move", "args": [10, -65, 40]}`. Replies come back the same way.
+- **OSC** over UDP to port 9000 on `127.0.0.1`. The bridge sends `/state`, `/status` and the rest back to port 9001. Send numbers as floats.
+
+Both only work on this laptop. The bridge does not listen to other computers or phones.
+
+## When something goes wrong
+
+- Read the last `/status` text, and the **Last messages** list in the bridge's window, which says what the bridge did with each message.
+- `Stopped` means someone pressed Stop, or the robot stopped itself. A stop made at the window or by the robot is cleared only in the window.
+- `Paused` means targets stopped arriving. Send them again.
+- Nothing happens: check the bridge is open and connected, the address and port, and that numbers are in centimetres.
+
+<!-- bridge:end -->
+
+## Processing notes
+
+- Use oscP5 for OSC and no other libraries unless the student asks. Send with the sketch's `send(address, values...)`, which adds every value as a float and sends to `127.0.0.1` port 9000. Replies arrive in `oscEvent()` on port 9001.
+- Change the motion in `nextTarget()`. Keep Drive, the Stop button and the space bar. Drive starts off, and nothing should move the arm until the person turns it on with D or the Drive button. R sends `/resume` when the person presses it. Never send it from code on its own.
+- `draw()` runs about 60 times a second. The sketch sends at most one target every 33 ms, about 30 a second. Keep that limit if you send from somewhere else, and do not send from `oscEvent()`, `mouseMoved()` or other event functions.
+- `map()` from your input range into `boxMin` and `boxMax`, which come from the bridge's reply to `/workspace`. OSC has no connection, so the sketch asks every 2 seconds until the reply comes. Do not hard-code a bigger box.
+- Screen y grows downward. In the robot's base frame, +y points away from the table, so the sketch flips it with `map(mouseY, height, 0, ...)`.
+- Processing keeps the last `mouseX` and `mouseY` after the mouse leaves the window, so the sketch tracks `mouseInside`. Return `null` from `nextTarget()` when the input is gone, so the arm pauses.
+- `oscEvent()` runs on oscP5's own thread. Only store values there, and draw them in `draw()`. Read numbers with `num(m, i)`, which accepts floats or ints.
+- Only one program can listen on UDP port 9001 at a time. If oscP5 prints that it cannot bind the port, another sketch, TouchDesigner, or Max is already using it.
+- For one point at a time, send `/move` instead and wait for a `/status` that starts with `Arrived` before the next.
+- The sketch folder and the `.pde` file must keep the same name. Rename both together.

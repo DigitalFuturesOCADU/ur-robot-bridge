@@ -1,0 +1,93 @@
+# Blender project for UR Robot Bridge
+
+A Blender script that moves a robot arm through UR Robot Bridge over OSC. `ur_bridge_starter.py` runs from the Text Editor and adds a **UR Bridge** tab to the 3D View's sidebar. It has a small hand-written OSC encoder, a receiver for `/state`, `/status` and `/workspace` on port 9001, a Drive checkbox (off by default), a Stop button, and a timer that streams `/target` 30 times a second while Drive is on. The motion comes from `next_target(t)`, which returns `(x, y, z)` in centimetres or `None`.
+
+<!-- bridge:start (copied from templates/_shared/bridge.md by scripts/sync_templates.py, edit it there) -->
+
+## The robot and the bridge
+
+This project drives a real Universal Robots UR10e arm, which weighs 33 kg and reaches 1.3 m. The program you write never talks to the robot. It sends short messages to **UR Robot Bridge**, an app running on the same laptop. The bridge holds the tool inside a box above the table, caps its speed, and stops the arm when messages stop. It is not a safety system. A person stands at the arm with the window's Stop button and the pendant's emergency stop.
+
+Open the bridge app before running this project. On a laptop without an arm, it runs a fake robot that moves exactly as told and draws it in its window, so everything can be tried away from the lab.
+
+## Rules for coding agents
+
+- **Only send the messages listed below.** Never invent an address, and never connect to the robot directly: no `ur_rtde`, no RTDE, no ports 29999, 30001 to 30004, and no robot IP address. Everything goes through the bridge on this laptop.
+- **Never edit the bridge's config or try to get around its limits** (box, speed, step size, watchdog). If a limit gets in the way, say so to the student and stop.
+- **Centimetres and degrees, in the robot's base frame.** Not metres, not millimetres. The pendant shows millimetres, so divide its numbers by 10. Most of the box has negative y: the table is in front of the robot, in the -y direction.
+- **Map inputs into the box the bridge reports.** It sends the box as `/workspace` when a WebSocket connects, and in reply to `/workspace` over OSC. Do not hard-code a bigger range. Points outside are held at the nearest face of the box.
+- **Stream `/target` or `/look` at 20 to 60 messages a second**, at a steady rate, in small steps. A jump of more than 5 cm between two targets is refused. Stop sending to pause the arm. After a quarter of a second with no targets it pauses where it is.
+- **The arm trails a stream** by a few centimetres, more when it moves fast, because the bridge smooths targets. To end a stream at a point, keep sending that point until `/state` shows the tool there. Stopping as soon as the last point is sent leaves the arm short of it.
+- **Use `/move` for single points.** Wait for `/status` to say `Arrived` (or for `busy` in `/state` to go to 0) before sending the next one. A new `/move` replaces the one under way.
+- **Smooth noisy input** (cameras, sensors, audio) before sending it, for example with a moving average or `lerp` toward the new value. Jittery targets make a jittery arm.
+- **Always give the person a way to stop.** A Stop button or the space bar that sends `/stop`. A Resume button may send `/resume`, which clears only a stop this program made. Never send `/resume` automatically.
+- **Show what the robot is doing.** Read `/state` and `/status` and show the mode and the last status text somewhere the person can see it.
+- **One program drives at a time.** Two programs sending targets at once fight over the arm.
+- **Test against the fake robot first**, and keep the window open to see the box and the last messages.
+
+## Coordinates
+
+| Axis | Direction, seen from the robot's base | Typical lab box |
+|---|---|---|
+| x | sideways along the table | -40 to 40 cm |
+| y | toward the table is negative | -90 to -40 cm |
+| z | up from the base, the table top is about 5 cm | 15 to 65 cm |
+
+The box is set per arm. Always use the one the bridge reports, as above.
+
+The tool angle is in degrees, starting from fingers pointing straight down. **yaw** turns the tool about the vertical, up to 90° either way, positive anticlockwise seen from above. **tilt_x** and **tilt_y** lean it about the base x and y axes, up to 30° either way.
+
+## Messages
+
+| Send | Arguments | What it does |
+|---|---|---|
+| `/move` | x y z, then optionally yaw, or yaw tilt_x tilt_y, then optionally speed | Go to one point in a straight line and stop there. Default 5 cm/s. Speed is 0 to 1 of the 25 cm/s cap |
+| `/target` | x y z, then optionally yaw, or yaw tilt_x tilt_y | Follow a live stream of points, 20 to 60 a second |
+| `/look` | look point x y z, distance, optionally roll | Point the tool at a point from that far away, like a desk lamp. Stream it like `/target` |
+| `/look/axis` | `+x` `-x` `+y` `-y` `+z` `-z`, optionally object length | Which tool axis looks, and how far a held object reaches past the gripper tip. Only while the arm is still |
+| `/pose` | name, optionally speed | Go to a pose saved in the bridge's window |
+| `/clip/play` | name, optionally speed | Play a clip recorded in the window |
+| `/clip/stop` | | Stop a clip and hold |
+| `/gripper` | amount (0 open, 1 closed), optionally speed and force | Move the fingers |
+| `/gripper/open`, `/gripper/close` | optionally speed and force | Open or close fully |
+| `/stop` | | Stop the arm |
+| `/resume` | | Clear a stop this program's own `/stop` made |
+| `/workspace` | | Ask for the working area |
+| `/workspace/set` | x0 y0 z0 x1 y1 z1 | Make the working area smaller, only while the arm is still and with the tool inside |
+| `/workspace/reset` | | Back to the full working area |
+
+| Receive | Arguments | When |
+|---|---|---|
+| `/state` | x y z, mode, busy (0 or 1), yaw, tilt_x, tilt_y | 30 times a second. Mode is idle, move, approach, follow, paused, clip, record or stopped |
+| `/status` | text | When something changes, and in reply to every message except `/target`, `/look` and the `/workspace` messages, which get `/workspace` back unless refused. For example `Moving to ...`, `Arrived at ...`, `Cannot move: ...` |
+| `/gripper/state` | amount, holding, moving, ready | With `/state`, when a gripper is fitted |
+| `/workspace` | min x y z, max x y z | When a WebSocket connects, and in reply to the `/workspace` messages |
+
+## Connecting
+
+- **WebSocket** at `ws://localhost:8765/ws`. Each message is JSON text, `{"address": "/move", "args": [10, -65, 40]}`. Replies come back the same way.
+- **OSC** over UDP to port 9000 on `127.0.0.1`. The bridge sends `/state`, `/status` and the rest back to port 9001. Send numbers as floats.
+
+Both only work on this laptop. The bridge does not listen to other computers or phones.
+
+## When something goes wrong
+
+- Read the last `/status` text, and the **Last messages** list in the bridge's window, which says what the bridge did with each message.
+- `Stopped` means someone pressed Stop, or the robot stopped itself. A stop made at the window or by the robot is cleared only in the window.
+- `Paused` means targets stopped arriving. Send them again.
+- Nothing happens: check the bridge is open and connected, the address and port, and that numbers are in centimetres.
+
+<!-- bridge:end -->
+
+## Blender notes
+
+- Change the motion in `next_target(t)`. Keep the Drive checkbox (off by default, and set off again each time the script runs) and the Stop button: nothing should move the arm until the person ticks Drive.
+- **Frames.** Blender is Z up, right-handed, in metres, with the same axes as the robot's base frame. A position in metres times 100 is the robot point in centimetres. If the scene has an empty standing at the robot's base, measure from it with its inverse rotation and location, ignoring its scale.
+- **Blender's Python has no python-osc**, and students cannot easily install packages into it. Keep the hand-written `osc_message()` and `osc_parse()`. Send numbers as floats, as `osc_message()` does.
+- **Timers, not threads.** Everything runs in one `bpy.app.timers` function on Blender's main thread. Never call `bpy` from another thread. Never block in the timer or in an operator: no `time.sleep()`, no waiting loops, no blocking socket reads. The reply socket is non-blocking and read with `poll()`. A slow tick makes Blender stutter and the targets uneven.
+- **Rate.** The timer keeps to the clock and sends at most 30 targets a second. Keep one place that sends `/target`. Timers keep running while Blender is idle, and stop when another file is opened, so the person runs the script again after opening a file.
+- **Port 9001.** Only one program can listen on UDP 9001 at a time. If binding fails, the panel says so. Tell the person to close the other program (TouchDesigner, Max, another script). Do not change the port.
+- Running the script again closes the old socket, timer and panel through `bpy.app.driver_namespace`. Keep that, or the second run cannot bind 9001.
+- Reading an animated object's position for other frames with `scene.frame_set()` changes the frame the person sees. Do it before streaming, not inside every tick, and put the frame back afterwards.
+- For one point at a time, send `/move` and wait, in the timer, for a `/status` that starts with `Arrived` before the next. `examples/blender/play-animation` in the bridge repository shows this, and how to check a path against the box and the 5 cm step before sending it.
+- Map motion into `starter().box()`, which comes from the bridge. Do not hard-code a bigger range.

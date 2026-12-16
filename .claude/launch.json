@@ -4,14 +4,44 @@
     {
       "name": "bridge-fake",
       "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "ur-robot-bridge", "--config", "config/arm-a.example.toml", "--fake"],
+      "runtimeArgs": [
+        "run",
+        "ur-robot-bridge",
+        "--config",
+        "config/arm-a.example.toml",
+        "--fake"
+      ],
       "port": 8765
     },
     {
       "name": "p5-examples",
       "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "python", "-m", "http.server", "8000", "--bind", "127.0.0.1", "--directory", "examples/p5js"],
+      "runtimeArgs": [
+        "run",
+        "python",
+        "-m",
+        "http.server",
+        "8000",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "examples/p5js"
+      ],
       "port": 8000
+    },
+    {
+      "name": "senders",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": [
+        "run",
+        "python",
+        "-m",
+        "http.server",
+        "8001",
+        "--bind",
+        "127.0.0.1"
+      ],
+      "port": 8001
     }
   ]
 }

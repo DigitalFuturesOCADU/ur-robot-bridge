@@ -54,6 +54,8 @@ uv run ur-robot-bridge --config config/arm-a.example.toml --fake
 
 The status window opens. Closing it stops the arm and quits the bridge. Then try the p5.js senders in order: [send-one-point](examples/p5js/send-one-point), [slow-generator](examples/p5js/slow-generator), and [follow-mouse](examples/p5js/follow-mouse).
 
+[examples/](examples/) has senders for p5.js, Processing, TouchDesigner, Unity, Blender, Python and three.js. [templates/](templates/) has a starter per tool for students to copy, each with an `AGENTS.md` for coding agents. The agent guide's shared part is `templates/_shared/bridge.md`; after editing it, run `uv run python scripts/sync_templates.py` to copy it into every template.
+
 Other options:
 
 ```bash

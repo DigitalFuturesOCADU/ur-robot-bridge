@@ -300,3 +300,70 @@ def test_a_sender_stop_reply_tells_a_window_stop_apart():
     bridge, driver, clock = make_bridge()
     bridge.stop("Stop button")
     assert "Resume at the window" in bridge.handle(Message("/stop")).args[0]
+
+
+def _stall_while_following(bridge, clock, seconds=3.0):
+    run(bridge, clock, 1.0, target=(0, -65, 40))
+    assert bridge.mode == "follow"
+    bridge.status_updates()
+    clock.t += seconds  # the whole process froze: no ticks, no messages handled
+
+
+def _burst(bridge, target=(2, -65, 40), n=90):
+    """The targets that queued up during a stall, read all at once."""
+    return [bridge.handle(Message("/target", target)) for _ in range(n)]
+
+
+def test_stall_noticed_by_the_servo_loop_pauses_and_drops_the_backlog():
+    bridge, driver, clock = make_bridge()
+    _stall_while_following(bridge, clock)
+    bridge.tick()  # the servo loop runs first
+    assert bridge.mode == "paused"
+    sent = len(driver.setpoints)
+    _burst(bridge)
+    run(bridge, clock, 0.3)
+    assert bridge.mode == "paused"
+    assert len(driver.setpoints) == sent
+    assert bridge.snapshot()["recent"][-1]["result"].startswith("Dropped")
+
+
+def test_stall_noticed_by_a_message_pauses_before_it_moves_the_arm():
+    bridge, driver, clock = make_bridge()
+    _stall_while_following(bridge, clock)
+    sent = len(driver.setpoints)
+    _burst(bridge)  # messages are read before the servo loop runs again
+    assert bridge.mode == "paused"
+    run(bridge, clock, 0.3)
+    assert len(driver.setpoints) == sent
+    texts = [m.args[0] for m in bridge.status_updates()]
+    assert texts == ["Paused: The bridge stalled for 3.0 s, so targets sent meanwhile were dropped"]
+
+
+def test_targets_after_the_stall_move_the_arm_again():
+    bridge, driver, clock = make_bridge()
+    _stall_while_following(bridge, clock)
+    _burst(bridge)
+    run(bridge, clock, 0.6)  # the hold ends
+    run(bridge, clock, 0.5, target=(0, -65, 40))
+    assert bridge.mode == "follow"
+
+
+def test_stall_while_idle_is_reported_and_moves_nothing():
+    bridge, driver, clock = make_bridge()
+    run(bridge, clock, 0.1)
+    clock.t += 2.0
+    _burst(bridge, target=(0, -65, 40), n=5)
+    run(bridge, clock, 0.3)
+    assert bridge.mode == "idle"
+    assert driver.setpoints == []
+    assert any("stalled" in m.args[0] for m in bridge.status_updates())
+
+
+def test_a_late_tick_under_the_watchdog_timeout_is_not_a_stall():
+    bridge, driver, clock = make_bridge()
+    run(bridge, clock, 1.0, target=(0, -65, 40))
+    clock.t += 0.2
+    assert bridge.handle(Message("/target", (0, -65, 40))) is None
+    assert bridge.snapshot()["recent"][-1]["result"] == "Following"
+    run(bridge, clock, 0.2, target=(0, -65, 40))
+    assert bridge.mode == "follow"

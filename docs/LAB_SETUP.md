@@ -48,7 +48,15 @@ Take a photo of each item.
 - Reduced speed for the first run, from lower caps in the config or the robot's reduced mode limits. The pendant's speed slider does not slow the bridge's motion (in URSim), so it is not a speed control here. Keep it at 100%.
 - Someone at the pendant with the emergency stop within reach.
 
-## 7. Still to test on the arms
+## 7. The bridge on each arm's laptop
+
+- Install UR Robot Bridge from the DMG. It is signed and notarized, so it opens without a warning.
+- Copy the arm's config to `~/Library/Application Support/ur-robot-bridge/arm.toml` (on Windows, `%APPDATA%\ur-robot-bridge\arm.toml`). Start from `config/arm-a.example.toml`, set `name`, `host` to the arm's IP, `target = "robot"`, and the box and TCP measured for that arm. Students do not edit it.
+- Open the app. The window shows the arm's name, not "Fake robot". The first time, macOS asks whether the app may use the local network. Allow it, or it cannot reach the arm. If it was refused, turn it on in System Settings, Privacy and Security, Local Network.
+- The app writes `bridge.log` in the same folder. Look there when it will not start.
+- Without `arm.toml`, the app runs the fake robot. That is how students use it on their own laptops.
+
+## 8. Still to test on the arms
 
 - Whether Local mode blocks `ur_rtde` control.
 - Jogging on the pendant with the bridge connected. In URSim it ends the bridge's control script, the bridge stops and says so, and the window's Resume takes control back.

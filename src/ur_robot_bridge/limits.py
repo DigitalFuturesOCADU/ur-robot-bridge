@@ -204,6 +204,15 @@ class OrientationProfile:
 
 # How far a joint may turn from zero. UR e-Series joints allow +-360 degrees.
 JOINT_RANGE = 2 * math.pi - 1e-3
+JOINT_NAMES = ("base", "shoulder", "elbow", "wrist 1", "wrist 2", "wrist 3")
+
+# Checking that a target can be reached walks the straight line to it in
+# steps this long, or this much turn, carrying the joint solution along.
+REACH_STEP = 0.04  # m
+REACH_TURN = math.radians(8)
+# A joint turning more than this over one of those steps means the path
+# passes a straight arm, where the joints would have to swing round.
+REACH_JUMP = math.radians(30)
 
 # Names for the caps a joint setpoint is measured against, as the window says them.
 CAP_NAMES = {
@@ -333,6 +342,11 @@ class MotionGate:
         self._prev_w: Vec3 = (0.0, 0.0, 0.0)
         self._joints = JointPath(config, self.workspace)
         self._joint_run = False
+        # Joint positions for the last servoL setpoint, from the bridge's
+        # UR10e model, so joint speed and range are checked for those too.
+        self._servo_q: Joints6 | None = None
+        # The last goal found reachable, with its joints, to start the next check from.
+        self._reach: tuple[Vec3, Quat, Joints6] | None = None
         self.freedrive_on = False
 
     # Lifecycle
@@ -403,11 +417,32 @@ class MotionGate:
                 f"The tool is outside the workspace box, at {_fmt(position)}. "
                 "Move it inside with the teach pendant, then resume"
             )
+        q = self._check_model(pose)
+        try:
+            # Joints the model gives for the robot's own TCP pose, near the
+            # actual joints, so calibration offsets do not look like a jump.
+            self._servo_q = kinematics.inverse_step(tuple(pose), q, self._cfg.tool.tcp_offset)  # type: ignore[arg-type]
+        except ValueError:
+            self._refuse("The bridge's UR10e model cannot match the robot's pose. Check the TCP and the arm model")
         self._prev = position
         self._prev_vel = (0.0, 0.0, 0.0)
         self._prev_q = orientation
         self._prev_w = (0.0, 0.0, 0.0)
         return position, orientation
+
+    def _check_model(self, pose) -> Joints6:
+        """Read the joints, and refuse if the bridge's UR10e model disagrees with
+        the robot's own TCP pose, since the joint checks rely on that model."""
+        q = self.actual_joints()
+        model = kinematics.forward(q, self._cfg.tool.tcp_offset)
+        error = dist(model[:3], pose[:3])
+        turn = angle_between(quat_from_rotvec(tuple(model[3:])), quat_from_rotvec(tuple(pose[3:])))  # type: ignore[arg-type]
+        if error > kinematics.KINEMATICS_TOLERANCE or turn > 2 * kinematics.KINEMATICS_TOLERANCE:
+            self._refuse(
+                f"The bridge's UR10e model puts the tool {units.cm_text(error)} from where the robot reports it. "
+                "The bridge needs a UR10e with the TCP set as in the config"
+            )
+        return q
 
     def begin_joints(self) -> Joints6:
         """Start a run of joint setpoints from the actual joint positions, and return them.
@@ -416,16 +451,8 @@ class MotionGate:
         TCP pose, because the box checks on joint setpoints rely on that model.
         """
         self._require_can_move()
-        q = self.actual_joints()
         pose = self._driver.tcp_pose()
-        model = kinematics.forward(q, self._cfg.tool.tcp_offset)
-        error = dist(model[:3], pose[:3])
-        turn = angle_between(quat_from_rotvec(tuple(model[3:])), quat_from_rotvec(tuple(pose[3:])))  # type: ignore[arg-type]
-        if error > kinematics.KINEMATICS_TOLERANCE or turn > 2 * kinematics.KINEMATICS_TOLERANCE:
-            self._refuse(
-                f"The bridge's UR10e model puts the tool {units.cm_text(error)} from where the robot reports it. "
-                "Clips need a UR10e with the TCP set as in the config"
-            )
+        q = self._check_model(pose)
         if not self.workspace.contains(tuple(pose[:3]), tol=1e-3):  # type: ignore[arg-type]
             self._refuse(
                 f"The tool is outside the workspace box, at {_fmt(tuple(pose[:3]))}. "
@@ -458,6 +485,7 @@ class MotionGate:
             self._driver.servo_stop(self._cfg.limits.max_accel)
         except Exception:
             pass
+        self._servo_q = None
         self._prev = None
         self._prev_vel = (0.0, 0.0, 0.0)
         self._joint_run = False
@@ -509,15 +537,91 @@ class MotionGate:
             self._refuse(f"Setpoint angular acceleration of {units.deg(ang_accel):.0f} degrees/s^2 is over the cap")
 
         pose = (*position, *rotvec_from_quat(orientation))
+        q = self._servo_joints_for(pose)
         try:
             self._driver.servo_l(pose, self.dt, self._cfg.servo.lookahead, self._cfg.servo.gain)
         except DriverError as e:
             self.stop(f"Driver error: {e}", latch=True)
             raise MotionRefused(str(e)) from e
+        self._servo_q = q
         self._prev = tuple(position)  # type: ignore[assignment]
         self._prev_vel = velocity
         self._prev_q = orientation
         self._prev_w = w
+
+    def _servo_joints_for(self, pose) -> Joints6:
+        """The joints a servoL setpoint needs, checked for reach, range and speed.
+
+        The robot solves its own inverse kinematics for servoL. Near a straight
+        arm a small tool step needs a large joint turn, which the robot would
+        meet with a protective stop or a fast, surprising move. The bridge
+        stops first, with a reason.
+        """
+        assert self._servo_q is not None
+        try:
+            q = kinematics.inverse_step(pose, self._servo_q, self._cfg.tool.tcp_offset, iterations=20)
+        except ValueError:
+            self._refuse(f"The arm cannot reach {_fmt(pose)}: it is at full stretch there")
+        problem = _joint_range_problem(q)
+        if problem:
+            self._refuse(problem)
+        cap = self._cfg.limits.max_follow_joint_speed
+        speeds = [abs(a - b) / self.dt for a, b in zip(q, self._servo_q)]
+        i = max(range(6), key=lambda k: speeds[k])
+        if speeds[i] > cap * (1 + 1e-6):
+            self._refuse(
+                f"The {JOINT_NAMES[i]} joint would turn at {math.degrees(speeds[i]):.0f}°/s, over the "
+                f"{math.degrees(cap):.0f}°/s cap. The arm is nearly straight here. "
+                "Send points closer to the base or lower, then press Resume in the window"
+            )
+        return q
+
+    def reach_problem(self, goal: Vec3, orientation: Quat) -> str:
+        """Why the tool cannot get to goal with this orientation, or "" if it can.
+
+        Walks the straight line from where the arm is, or from the last goal
+        checked when that is close, carrying the joint solution along. For
+        rejecting a target or move before it starts, rather than stopping the
+        arm partway. The gate still checks every setpoint.
+        """
+        tcp = self._cfg.tool.tcp_offset
+        start = None
+        if self._reach is not None and dist(self._reach[0], goal) <= 4 * self._cfg.limits.max_step:
+            start = self._reach
+        elif self._prev is not None and self._servo_q is not None:
+            start = (self._prev, self._prev_q, self._servo_q)
+        else:
+            try:
+                pose = self._driver.tcp_pose()
+                q0 = kinematics.inverse_step(tuple(pose), self.actual_joints(), tcp)  # type: ignore[arg-type]
+            except Exception:
+                return ""  # cannot tell from here; begin() and the gate decide
+            start = (tuple(pose[:3]), quat_from_rotvec(tuple(pose[3:])), q0)  # type: ignore[arg-type]
+        p0, o0, q = start
+        turn = rotvec_from_quat(mul(orientation, conj(o0)))
+        n = max(1, math.ceil(max(dist(p0, goal) / REACH_STEP, norm(turn) / REACH_TURN)))
+        for k in range(1, n + 1):
+            t = k / n
+            p = add(p0, scale(sub(goal, p0), t))
+            o = mul(quat_from_rotvec(scale(turn, t)), o0)
+            try:
+                q_next = kinematics.inverse_step((*p, *rotvec_from_quat(o)), q, tcp)
+            except ValueError:
+                self._reach = None
+                return f"Out of reach: the arm cannot get the tool to {_fmt(goal)} at this angle. Try lower, closer to the base, or with less tilt"
+            if max(abs(a - b) for a, b in zip(q_next, q)) > REACH_JUMP:
+                self._reach = None
+                return (
+                    f"The way to {_fmt(goal)} passes a straight arm, where the joints would swing round. "
+                    "Try lower, closer to the base, or with less tilt"
+                )
+            q = q_next
+        problem = _joint_range_problem(q)
+        if problem:
+            self._reach = None
+            return problem
+        self._reach = (tuple(goal), orientation, q)  # type: ignore[assignment]
+        return ""
 
     def keepalive(self) -> None:
         """Tell the robot the bridge is alive. Never raises, never moves."""
@@ -539,6 +643,8 @@ class MotionGate:
             pass
         self._prev = None
         self._prev_vel = (0.0, 0.0, 0.0)
+        self._servo_q = None
+        self._reach = None
         self._joint_run = False
         self.stop_count += 1
         self.last_stop_reason = reason
@@ -581,6 +687,14 @@ class MotionGate:
     def _refuse(self, reason: str) -> NoReturn:
         self.stop(reason, latch=True)
         raise MotionRefused(reason)
+
+
+def _joint_range_problem(q) -> str:
+    for i, v in enumerate(q):
+        if abs(v) > JOINT_RANGE:
+            name = JOINT_NAMES[i]
+            return f"The {name} joint would pass {math.degrees(v):.0f}°, beyond its range. Turn it back toward 0° on the pendant"
+    return ""
 
 
 def _fmt(values: tuple[float, ...]) -> str:

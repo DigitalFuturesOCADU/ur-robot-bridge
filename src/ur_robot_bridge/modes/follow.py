@@ -119,6 +119,12 @@ class FollowMode:
         self.last_target = (tuple(point), accepted, now)  # type: ignore[assignment]
         held, angles_clamped = self.clamp_angles(angles)
         self.last_angles = (tuple(angles) if angles is not None else held, held)  # type: ignore[assignment]
+        if check.verdict is not Verdict.REJECT:
+            assert check.point is not None
+            problem = self._gate.reach_problem(check.point, tool_orientation(self._base_orientation, *held))
+            if problem:
+                check = TargetCheck(Verdict.REJECT, check.point, check.clamped, problem)
+                self.last_target = (tuple(point), None, now)  # type: ignore[assignment]
         if check.verdict is Verdict.REJECT:
             self.stats.rejected += 1
             self.stats.last_reject_reason = check.reason
@@ -173,8 +179,14 @@ class FollowMode:
             return False, f"Stopped: {self._gate.latch_reason}"
         goal, clamped = self.workspace.clamp(point)
         held, angles_clamped = self.clamp_angles(angles)
-        self.last_target = (tuple(point), goal, now)  # type: ignore[assignment]
         self.last_angles = (tuple(angles) if angles is not None else held, held)  # type: ignore[assignment]
+        problem = self._gate.reach_problem(goal, tool_orientation(self._base_orientation, *held))
+        if problem:
+            self.last_target = (tuple(point), None, now)  # type: ignore[assignment]
+            self.stats.rejected += 1
+            self.stats.last_reject_reason = problem
+            return False, problem
+        self.last_target = (tuple(point), goal, now)  # type: ignore[assignment]
         if not self.state.moving:
             try:
                 self._start_run(held, angles is not None)

@@ -106,6 +106,10 @@ How follow mode treats each target:
 
 Every setpoint sent to the driver passes a final gate in `limits.py`. It checks the box, finite values, and the linear and angular speed and acceleration between setpoints. A failure there is a bug, so the gate stops the arm and latches.
 
+- **Joint check on `/target` and `/move`.** The robot solves its own inverse kinematics for `servoL`. The gate solves them too, with the bridge's UR10e model, starting from the joints of the last setpoint, so it knows what each setpoint asks of each joint. It stops the arm and latches if a setpoint is out of reach, would take a joint past ±360°, or would turn a joint faster than `limits.max_follow_joint_speed`, 90°/s. Within the caps that only happens near a straight arm. Across the course box at full tool speed, 99% of poses need under 85°/s, and the few over it are at the far top edge with the tool tilted.
+- **Reach before starting.** A `/move`, or a `/target` that starts or jumps a run, is first walked along its straight line in 4 cm steps with the same model. If the arm cannot get there at that angle, cannot get there without its joints swinging round a straight arm, or would pass a joint's range, the message is refused with the reason and the arm does not start. A refused `/target` counts as rejected, as a jump does. The gate's per-setpoint check is the backstop.
+- **The model has to match.** `begin()` compares the model with the robot's TCP pose, as for clips, and refuses beyond 10 mm. In URSim, during a `/move`, the model's joints stay within 3° of the robot's, which lag their setpoint.
+
 ### 4a. Clips and poses
 
 A clip is joint positions sampled at 125 Hz while the arm moved, plus the TCP pose the robot reported with each. A pose is a clip with one sample. They are saved one JSON file each, named after the clip, in `clips.folder`.
@@ -128,7 +132,7 @@ Not built yet. The arm behaves like a desk lamp. A sender gives a point to look 
 - **Which way the tool turns.** The tool turns with the base, as a lamp's head does. Its resting orientation is the configured one, turned around the vertical by how far the look point is around the base from the box centre. From there it takes the smallest turn that points the look axis at the look point. So the gripper keeps the same relation to the arm as it swings, the same message always gives the same pose, and wrist 3 does not wind up. An optional roll, in degrees, turns the tool around the look axis.
 - **Limits.** The look point moves through the same filter, step limit, speed and acceleration caps as `/target`, applied to the tool position the bridge works out. How far the tool may turn from its resting orientation is held to `limits.max_look_turn`, 90° as set by the maintainer, so the arm can point sideways at people, and an aim past it is pulled to the limit and counted as clamped. Roll is held to `limits.max_yaw`.
 - **Object length.** How far the held object reaches past the gripper tip along the look axis, in centimetres, default 0, set with the look axis. With a length set, the gate checks the object's end as well as the gripper tip against the box, in every mode: follow, looking, and clips. The box is convex, so both ends inside means the whole object is inside. A long object shrinks the reachable box in the direction it points.
-- **Joint check first.** Large turns are where UR arms reach wrist singularities and joint limits, and fault. Before looking is built, the gate also checks follow-mode setpoints in joint space with the bridge's UR10e model, as it does for clips, and slows or refuses a step that needs a joint to move too fast. This protects `/target` angles too.
+- **Joint check first.** Large turns are where UR arms reach wrist singularities and joint limits, and fault. The gate now checks `/target` and `/move` setpoints in joint space (see the gate, above), and refuses goals out of reach before they start. Looking will go through the same checks. Looking may also need to slow near a straight arm, rather than stop, which the joint check does not do yet.
 - **Look point.** In centimetres in the robot base frame, like `/target`, and allowed outside the box so the arm can look at a person beyond the table. Only the tool and the object are held to the box.
 
 Planned messages, stateless like `/target`:
@@ -244,6 +248,7 @@ max_angular_speed = 17.0  # degrees/s
 max_angular_accel = 57.0  # degrees/s^2
 max_joint_speed = 28.0    # degrees/s
 max_joint_accel = 57.0    # degrees/s^2
+max_follow_joint_speed = 90.0  # degrees/s, each joint, /target and /move
 max_yaw = 90.0            # degrees
 max_tilt = 30.0           # degrees
 

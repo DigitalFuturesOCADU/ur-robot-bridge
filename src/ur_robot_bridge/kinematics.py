@@ -94,6 +94,17 @@ def inverse_near(pose: Pose6, seed: Joints6, tcp: Pose6 = (0.0,) * 6, *, iterati
     raise ValueError("Inverse kinematics did not converge")
 
 
+def inverse_step(pose: Pose6, seed: Joints6, tcp: Pose6 = (0.0,) * 6, *, iterations: int = 30) -> Joints6:
+    """Joint positions for `pose` that are the nearest to `seed`, turn for turn.
+
+    Newton steps can land a whole turn away on a joint, which reaches the same
+    pose. Each joint is brought back to within half a turn of the seed, so the
+    change from the seed is the real joint motion.
+    """
+    q = inverse_near(pose, seed, tcp, iterations=iterations)
+    return tuple(s + math.remainder(a - s, 2 * math.pi) for a, s in zip(q, seed))  # type: ignore[return-value]
+
+
 # Internals
 
 

@@ -32,6 +32,7 @@ max_angular_speed = 17.0  # degrees/s, how fast the tool may turn
 max_angular_accel = 57.0  # degrees/s^2
 max_joint_speed = 28.0    # degrees/s, each joint, when playing clips
 max_joint_accel = 57.0    # degrees/s^2, each joint, when playing clips
+max_follow_joint_speed = 90.0  # degrees/s, each joint, for /target and /move. Over it, the arm stops
 max_yaw = 90.0            # degrees, how far /target may turn the tool either way
 max_tilt = 30.0           # degrees, how far /target may tilt the tool about x or y
 

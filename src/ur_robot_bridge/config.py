@@ -32,6 +32,7 @@ COURSE_DEFAULTS = {
     "max_angular_accel": 57.0,  # deg/s^2
     "max_joint_speed": 28.0,  # deg/s
     "max_joint_accel": 57.0,  # deg/s^2
+    "max_follow_joint_speed": 90.0,  # deg/s, each joint, for /target and /move
     "max_yaw": 90.0,  # deg
     "max_tilt": 30.0,  # deg
 }
@@ -47,6 +48,7 @@ LIMIT_SCALE = {
     "max_angular_accel": units.DEG,
     "max_joint_speed": units.DEG,
     "max_joint_accel": units.DEG,
+    "max_follow_joint_speed": units.DEG,
     "max_yaw": units.DEG,
     "max_tilt": units.DEG,
 }
@@ -107,6 +109,9 @@ class LimitsConfig:
     max_angular_accel: float = _SI["max_angular_accel"]  # rad/s^2
     max_joint_speed: float = _SI["max_joint_speed"]  # rad/s, each joint, clips only
     max_joint_accel: float = _SI["max_joint_accel"]  # rad/s^2, each joint, clips only
+    # rad/s, each joint, for /target and /move. Joint speeds there follow from
+    # the tool's speed, and only climb past this near a straight arm.
+    max_follow_joint_speed: float = _SI["max_follow_joint_speed"]
     max_yaw: float = _SI["max_yaw"]  # rad, turn either way from tool.orientation
     max_tilt: float = _SI["max_tilt"]  # rad, tilt about base x or y from tool.orientation
 

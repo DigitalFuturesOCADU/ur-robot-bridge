@@ -6,7 +6,10 @@ check what reached the driver and in what order.
 
 from __future__ import annotations
 
+import math
+
 from .. import kinematics
+from ..rotation import conj, mul, quat_from_rotvec, rotvec_from_quat
 from .base import DriverError, Joints6, Pose6, RobotState
 
 DEFAULT_POSE: Pose6 = (0.0, -0.65, 0.4, 3.1416, 0.0, 0.0)
@@ -55,11 +58,28 @@ class FakeDriver:
         self._require_connected()
         if self._q_stale:
             try:
-                self._q = kinematics.inverse_near(self._pose, self._q, self._tcp_offset)  # type: ignore[arg-type]
+                self._q = self._walk_joints_to(self._pose)
             except ValueError as e:
                 raise DriverError(f"Fake arm cannot reach {self._pose}: {e}") from e
             self._q_stale = False
         return self._q
+
+    def _walk_joints_to(self, pose: Pose6) -> Joints6:
+        """Joints for pose, found by walking from the last known joints in short
+        steps, as the arm itself got there. Joints are worked out only when
+        read, so the last ones can be far behind."""
+        start_p, start_o = kinematics.frame(self._q, self._tcp_offset)
+        goal_o = quat_from_rotvec(tuple(pose[3:]))  # type: ignore[arg-type]
+        turn = rotvec_from_quat(mul(goal_o, conj(start_o)))
+        span = max(math.dist(start_p, pose[:3]) / 0.02, math.sqrt(sum(v * v for v in turn)) / math.radians(5))
+        n = max(1, math.ceil(span))
+        q = self._q
+        for k in range(1, n + 1):
+            t = k / n
+            p = tuple(a + (b - a) * t for a, b in zip(start_p, pose[:3]))
+            o = mul(quat_from_rotvec(tuple(v * t for v in turn)), start_o)  # type: ignore[arg-type]
+            q = kinematics.inverse_step((*p, *rotvec_from_quat(o)), q, self._tcp_offset)  # type: ignore[arg-type]
+        return q
 
     def tcp_offset(self) -> Pose6:
         self._require_connected()

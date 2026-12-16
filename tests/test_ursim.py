@@ -239,6 +239,32 @@ def test_one_move_goes_there_with_no_more_messages(bridge):
     _no_protective_stop(bridge)
 
 
+def test_joint_check_tracks_the_robot_joints(bridge):
+    """The gate's model joints for servoL setpoints stay with the robot's own
+    inverse kinematics, and an out-of-reach move is refused before it starts."""
+    here = _pose(bridge)[:3]
+    box = bridge.gate.workspace
+    goal = (min(box.max[0], here[0] + 0.08), here[1], max(box.min[2], here[2] - 0.05))
+    assert bridge.handle(Message("/move", [v * 100 for v in goal])).args[0].startswith("Moving to")
+    worst = 0.0
+    end = time.monotonic() + 15
+    while bridge.mode == "move" and time.monotonic() < end:
+        with bridge._lock:
+            model = bridge.gate._servo_q
+            actual = bridge.gate.actual_joints()
+        if model is not None:
+            # The robot lags its setpoint a little while moving.
+            worst = max(worst, max(abs(a - b) for a, b in zip(model, actual)))
+        time.sleep(0.02)
+    assert bridge.mode == "idle"
+    assert math.degrees(worst) < 3.0, f"model joints {math.degrees(worst):.1f}° from the robot's"
+
+    reply = bridge.handle(Message("/move", [-40, -90, 65, 0, 30, 0]))
+    assert reply.args[0].startswith("Cannot move: Out of reach"), reply.args
+    assert bridge.gate.stop_count == 0
+    _no_protective_stop(bridge)
+
+
 def test_tool_angles_on_ursim(bridge):
     """Turn and tilt from /target reach the robot within the caps."""
     from ur_robot_bridge.rotation import quat_from_rotvec, tool_angles

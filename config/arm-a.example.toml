@@ -35,6 +35,15 @@ max_joint_accel = 57.0    # degrees/s^2, each joint, when playing clips
 max_follow_joint_speed = 90.0  # degrees/s, each joint, for /target and /move. Over it, the arm stops
 max_yaw = 90.0            # degrees, how far /target may turn the tool either way
 max_tilt = 30.0           # degrees, how far /target may tilt the tool about x or y
+max_look_turn = 90.0      # degrees, how far /look may turn the tool from its resting angle
+
+[look]
+# /look places the tool on a line from a point this high above the base to the
+# look point, short of the look point by the distance sent. Higher means the
+# tool hovers above the table and looks down at things on it, like a lamp head.
+pivot_height = 90.0       # cm
+axis = "+z"               # tool axis that points at the look point: +x -x +y -y +z -z
+object_length = 0.0       # cm a held object reaches past the gripper tip along the axis
 
 [filter]
 min_cutoff = 1.0

@@ -35,6 +35,7 @@ COURSE_DEFAULTS = {
     "max_follow_joint_speed": 90.0,  # deg/s, each joint, for /target and /move
     "max_yaw": 90.0,  # deg
     "max_tilt": 30.0,  # deg
+    "max_look_turn": 90.0,  # deg, set by the maintainer so the arm can point sideways at people
 }
 
 # What each limit's file unit is worth in the code's units.
@@ -51,6 +52,7 @@ LIMIT_SCALE = {
     "max_follow_joint_speed": units.DEG,
     "max_yaw": units.DEG,
     "max_tilt": units.DEG,
+    "max_look_turn": units.DEG,
 }
 _SI = {k: v * LIMIT_SCALE[k] for k, v in COURSE_DEFAULTS.items()}
 
@@ -114,6 +116,7 @@ class LimitsConfig:
     max_follow_joint_speed: float = _SI["max_follow_joint_speed"]
     max_yaw: float = _SI["max_yaw"]  # rad, turn either way from tool.orientation
     max_tilt: float = _SI["max_tilt"]  # rad, tilt about base x or y from tool.orientation
+    max_look_turn: float = _SI["max_look_turn"]  # rad, how far /look may turn the tool from rest
 
     @property
     def watchdog_s(self) -> float:
@@ -125,6 +128,17 @@ class FilterConfig:
     min_cutoff: float = 1.0
     beta: float = 0.5
     d_cutoff: float = 1.0
+
+
+LOOK_AXES = ("+x", "-x", "+y", "-y", "+z", "-z")
+
+
+@dataclass(frozen=True)
+class LookConfig:
+    # Metres here. The file gives them in cm.
+    pivot_height: float = 0.9  # /look places the tool on a line from this point above the base
+    axis: str = "+z"  # the tool axis that points at the look point, until changed
+    object_length: float = 0.0  # how far a held object reaches past the gripper tip along the axis
 
 
 @dataclass(frozen=True)
@@ -178,6 +192,7 @@ class Config:
     network: NetworkConfig = field(default_factory=NetworkConfig)
     clips: ClipsConfig = field(default_factory=lambda: ClipsConfig(Path(DEFAULT_CLIPS_FOLDER).expanduser()))
     gripper: GripperConfig = field(default_factory=GripperConfig)
+    look: LookConfig = field(default_factory=LookConfig)
     warnings: tuple[str, ...] = ()
 
 
@@ -199,7 +214,7 @@ def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> Config:
 
     A relative clips folder is taken from base_dir, the config file's folder.
     """
-    known = {"robot", "tool", "limits", "filter", "servo", "ports", "network", "clips", "gripper"}
+    known = {"robot", "tool", "limits", "filter", "servo", "ports", "network", "clips", "gripper", "look"}
     _no_unknown("", data, known)
     for required in ("robot", "tool", "limits"):
         if required not in data:
@@ -214,6 +229,7 @@ def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> Config:
     network = _network(_table(data, "network"))
     clips = _clips(_table(data, "clips"), robot.name, base_dir or Path.cwd())
     gripper, gripper_warnings = _gripper(_table(data, "gripper"))
+    look = _look(_table(data, "look"))
     warnings += gripper_warnings
     clearance = limits.box_min[2] - limits.table_z
     if clearance < TABLE_CLEARANCE_WARN:
@@ -221,7 +237,7 @@ def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> Config:
             f"The box floor is {units.cm_text(clearance)} above the table top. "
             "Check that the gripper clears the table."
         )
-    return Config(robot, tool, limits, filt, servo, ports, network, clips, gripper, tuple(warnings))
+    return Config(robot, tool, limits, filt, servo, ports, network, clips, gripper, look, tuple(warnings))
 
 
 # Sections
@@ -318,6 +334,22 @@ def _filter(t: dict[str, Any]) -> FilterConfig:
     if min_cutoff <= 0 or d_cutoff <= 0 or beta < 0:
         raise ConfigError("filter cutoffs must be greater than 0 and beta at least 0")
     return FilterConfig(min_cutoff, beta, d_cutoff)
+
+
+def _look(t: dict[str, Any]) -> LookConfig:
+    """Read [look] in centimetres, and return it in metres."""
+    _no_unknown("look", t, {"pivot_height", "axis", "object_length"})
+    d = LookConfig()
+    pivot = _num(t, "look", "pivot_height", default=units.cm(d.pivot_height))
+    axis = _str(t, "look", "axis", default=d.axis)
+    length = _num(t, "look", "object_length", default=units.cm(d.object_length))
+    if pivot <= 0:
+        raise ConfigError("look.pivot_height must be greater than 0")
+    if axis not in LOOK_AXES:
+        raise ConfigError(f"look.axis must be one of {', '.join(LOOK_AXES)}")
+    if length < 0:
+        raise ConfigError("look.object_length must be 0 or more")
+    return LookConfig(units.m(pivot), axis, units.m(length))
 
 
 def _servo(t: dict[str, Any]) -> ServoConfig:

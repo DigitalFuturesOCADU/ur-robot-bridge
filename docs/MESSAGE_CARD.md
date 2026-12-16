@@ -6,6 +6,8 @@ Positions are in centimetres, in the pendant's Base frame. Angles are in degrees
 |---|---|---|
 | `/move` | x y z, then optionally yaw, or yaw tilt_x tilt_y, then optionally speed | Go to one point in a straight line and stop there. Default speed 5 cm/s, speed 1 is 25 cm/s |
 | `/target` | x y z, then optionally yaw, or yaw tilt_x tilt_y | Follow a live stream of points. Send 20 to 60 a second, or the arm pauses |
+| `/look` | look point x y z, distance, optionally roll | Reach toward the look point and point the look axis at it from that far away, like a desk lamp. Stream it like `/target` |
+| `/look/axis` | axis (`+x` `-x` `+y` `-y` `+z` `-z`), optionally object length | Which tool axis looks, and how far your object reaches past the gripper tip. Only while the arm is still |
 | `/pose` | name, optional speed | Go to a pose saved in the window |
 | `/clip/play` | name, optional speed (share of recorded speed) | Play a clip saved in the window |
 | `/clip/stop` | | Stop a clip and hold |
@@ -17,7 +19,7 @@ Positions are in centimetres, in the pendant's Base frame. Angles are in degrees
 
 | Receive | Arguments | When |
 |---|---|---|
-| `/status` | text | When something changes, and in reply to every message but `/target`: `Moving to ...`, `Arrived at ...`, `At pose: "name"`, `Cannot move: ...`, `Error: ...` |
+| `/status` | text | When something changes, and in reply to every message but `/target` and `/look`: `Moving to ...`, `Arrived at ...`, `At pose: "name"`, `Cannot move: ...`, `Error: ...` |
 | `/state` | x y z, mode, busy (0 or 1), yaw, tilt_x, tilt_y | 30 times a second. Mode is idle, move, approach, follow, paused, clip, record or stopped |
 | `/gripper/state` | amount (0 to 1), then holding, moving, ready (each 0 or 1) | With `/state`, when a gripper answers |
 | `/workspace` | min x y z, max x y z | When a WebSocket sender connects, and in reply to `/workspace` |

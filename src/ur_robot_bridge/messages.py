@@ -43,6 +43,23 @@ class Target:
 
 
 @dataclass(frozen=True)
+class Look:
+    """Reach toward a point and point the look axis at it, like a desk lamp. Streamed like Target."""
+
+    point: tuple[float, float, float]  # metres, base frame; may be outside the box
+    distance: float  # metres, from the gripper tip
+    roll: float = 0.0  # radians, about the look axis
+
+
+@dataclass(frozen=True)
+class LookAxis:
+    """Set which tool axis looks, and how far a held object reaches along it."""
+
+    axis: str  # one of +x -x +y -y +z -z
+    length: float | None = None  # metres; None keeps the current length
+
+
+@dataclass(frozen=True)
 class WorkspaceQuery:
     """Ask for the workspace box. The bridge answers with /workspace."""
 
@@ -93,7 +110,7 @@ class Gripper:
     force: float = 1.0
 
 
-Command = Union[Target, Move, WorkspaceQuery, Pose, ClipPlay, ClipStop, Stop, Resume, Gripper]
+Command = Union[Target, Move, Look, LookAxis, WorkspaceQuery, Pose, ClipPlay, ClipStop, Stop, Resume, Gripper]
 
 
 def parse_command(msg: Message) -> Command:
@@ -126,6 +143,33 @@ def parse_command(msg: Message) -> Command:
                 angles = tuple(units.rad(d) for d in degrees)
             speed = _speed(values[-1], "/move") if has_speed else None
             return Move(tuple(units.m(v) for v in values[:3]), angles, speed)  # type: ignore[arg-type]
+        case "/look":
+            if len(a) not in (4, 5):
+                raise MessageError(
+                    "/look needs the look point x y z and a distance from it, in centimetres, "
+                    "then optionally a roll in degrees"
+                )
+            values = [_number(v, "/look") for v in a]
+            if values[3] < 0:
+                raise MessageError("/look distance must be 0 or more")
+            roll = units.rad(values[4]) if len(values) == 5 else 0.0
+            return Look(tuple(units.m(v) for v in values[:3]), units.m(values[3]), roll)  # type: ignore[arg-type]
+        case "/look/axis":
+            if len(a) not in (1, 2):
+                raise MessageError("/look/axis needs an axis (+x -x +y -y +z -z), then optionally the object length in cm")
+            if not isinstance(a[0], str):
+                raise MessageError("/look/axis axis must be text, one of +x -x +y -y +z -z")
+            axis = a[0].strip().lower()
+            axis = axis if axis[:1] in "+-" else f"+{axis}"
+            if axis not in ("+x", "-x", "+y", "-y", "+z", "-z"):
+                raise MessageError("/look/axis axis must be one of +x -x +y -y +z -z")
+            length = None
+            if len(a) == 2:
+                length = _number(a[1], "/look/axis")
+                if length < 0:
+                    raise MessageError("/look/axis object length must be 0 or more")
+                length = units.m(length)
+            return LookAxis(axis, length)
         case "/pose":
             if len(a) not in (1, 2):
                 raise MessageError("/pose needs the pose name, then optionally a speed from 0 to 1")

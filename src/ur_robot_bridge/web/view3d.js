@@ -1,4 +1,5 @@
 // 3D view of the arm, the tool, the latest target and the workspace box.
+// With /look, the look point, the look axis and any held object too.
 // Plain canvas, no library. World units are metres in the robot base frame,
 // z up, as the bridge reports them.
 
@@ -43,7 +44,7 @@ const View3D = (() => {
     colors = {
       ink: v("--ink"), muted: v("--muted"), line: v("--line"), card: v("--card"), bg: v("--bg"),
       tool: v("--accent"), target: v("--ok"), clamped: v("--busy"), path: v("--busy"), stop: v("--stop"),
-      x: "#d0453a", y: "#2f9e5a", z: "#3a6fd0",
+      x: "#d0453a", y: "#2f9e5a", z: "#3a6fd0", look: "#b04ac0",
     };
     dirty = true;
   }
@@ -157,6 +158,12 @@ const View3D = (() => {
   function grounded(P, p, tableZ, color, alpha = 1) {
     line(P, p, [p[0], p[1], tableZ], color, 1, [3, 3], 0.6 * alpha);
     flatCircle(P, p, 0.018, tableZ, { fill: color, alpha: 0.22 * alpha });
+  }
+
+  // The look axis, "+x" to "-z", in the base frame.
+  function lookVector(axes, name) {
+    const v = axes[name[1]];
+    return v ? mulv(v, name[0] === "-" ? -1 : 1) : null;
   }
 
   // A gripper sketch with its fingertips at p: two fingers along the tool's
@@ -279,14 +286,44 @@ const View3D = (() => {
       if (got && target.axes) toolMark(P, got, target.axes, colors.target, targetAlpha * 0.9);
     }
 
+    // Looking: the look point, and a ray along the look axis toward it.
+    const look = data.look;
+    const pointing = look && data.axes ? lookVector(data.axes, look.axis) : null;
+    const lookAlpha = look && look.last ? Math.max(0, 1 - Math.max(0, look.last.age - 0.5) / TARGET_FADE_S) : 0;
+    if (tool && pointing && lookAlpha > 0) {
+      const lp = look.last.point;
+      grounded(P, lp, tz, colors.look, lookAlpha);
+      dotAt(P, lp, 0.02, colors.look, { ring: true, alpha: lookAlpha });
+      label(P, lp, "look", colors.look, 8, 14);
+      const reach = len(sub(lp, tool));
+      line(P, tool, addv(tool, mulv(pointing, reach)), colors.look, 1.5, [5, 4], 0.9 * lookAlpha);
+    }
+
     // The tool last, on top, with its pointing direction and turn.
     if (tool && data.axes) toolMark(P, tool, data.axes, colors.tool, 1);
+    if (tool && data.axes) {
+      // The tool's own axes, so the look axis is easy to pick. The chosen one is longer.
+      for (const k of ["x", "y", "z"]) {
+        const chosen = look && look.axis[1] === k;
+        const end = addv(tool, mulv(data.axes[k], chosen ? 0.09 : 0.05));
+        line(P, tool, end, colors[k], chosen ? 3 : 1.5, null, 0.95);
+        if (chosen) label(P, end, look.axis, colors[k], 4, 4);
+      }
+    }
+    if (tool && pointing && look.length > 0) {
+      // The held object, from the gripper tip along the look axis.
+      line(P, tool, addv(tool, mulv(pointing, look.length)), colors.ink, 5, null, 0.55);
+    }
     if (tool) {
       dotAt(P, tool, 0.016, colors.tool);
       label(P, tool, "tool", colors.tool);
     }
 
-    return moving || trail.length > 0 || (target && targetAlpha > 0 && target.age < TARGET_FADE_S + 1);
+    return (
+      moving || trail.length > 0 ||
+      (target && targetAlpha > 0 && target.age < TARGET_FADE_S + 1) ||
+      (lookAlpha > 0 && look.last.age < TARGET_FADE_S + 1)
+    );
   }
 
   function loop() {
@@ -358,6 +395,7 @@ const View3D = (() => {
         position: s.position,
         axes: s.axes,
         target: s.target,
+        look: s.look,
         clipPath: s.clips && s.clips.playing ? s.clips.playing.path : null,
         movePath: s.move ? [s.move.from, s.move.to] : null,
       };

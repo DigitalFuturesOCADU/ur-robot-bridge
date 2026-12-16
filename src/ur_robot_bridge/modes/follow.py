@@ -19,6 +19,7 @@ from enum import Enum
 from ..config import Config
 from ..filters import OneEuro3
 from ..limits import (
+    END_MARGIN,
     SETTLE_S,
     Limiter,
     MotionGate,
@@ -28,8 +29,8 @@ from ..limits import (
     TargetCheck,
     Verdict,
 )
-from ..rotation import angle_between, quat_from_rotvec, tool_orientation
-from ..vec import Vec3, dist
+from ..rotation import Quat, angle_between, quat_from_rotvec, rotate, tool_angles, tool_orientation
+from ..vec import Vec3, dist, norm
 from ..watchdog import Watchdog
 
 
@@ -55,6 +56,9 @@ ARRIVED_RAD = 1e-3
 # A turn larger than this at the start of a run is announced, since the wrist
 # moves visibly for a few seconds before the tool settles.
 TURN_NOTICE = math.radians(15)
+# How far inside the box a held object's end is kept while braking. Less
+# than the END_MARGIN goals keep, so the goals are inside what braking allows.
+OBJECT_MARGIN = END_MARGIN / 2
 
 
 @dataclass
@@ -77,6 +81,7 @@ class FollowMode:
         self._turn = OrientationProfile(config.limits.max_angular_accel)
         self._base_orientation = quat_from_rotvec(config.tool.orientation)
         self._orientation_goal = self._base_orientation
+        self._aim = None
         self._watchdog = Watchdog(config.limits.watchdog_s)
         self.state = FollowState.IDLE
         self.stats = FollowStats()
@@ -107,11 +112,71 @@ class FollowMode:
         held = tuple(max(-m, min(m, a)) for a, m in zip(angles, limits))
         return held, held != tuple(angles)  # type: ignore[return-value]
 
-    def on_target(self, point: Vec3, now: float, angles: Vec3 | None = None) -> TargetCheck:
+    @property
+    def looking(self) -> bool:
+        """Whether the latest goal came from /look."""
+        return self._aim is not None
+
+    @property
+    def orientation_goal(self) -> Quat | None:
+        return self._orientation_goal
+
+    def _set_goal_orientation(self, goal: Quat, aim=None) -> None:
+        """Turn toward goal. With an aim, from looking, re-aim from the setpoint each tick instead."""
+        self._orientation_goal = goal
+        self._aim = aim
+
+    def _step_turn(self) -> Quat:
+        if self._aim is not None:
+            q = self._gate.servo_joints_now()
+            self._orientation_goal = self._aim.goal_from(self._turn.orientation, self._profile.position, q[0] if q else None)
+        return self._turn.step(self._orientation_goal, self._limits.max_angular_speed, self._gate.dt)
+
+    def _brake_box(self) -> None:
+        """With a held object, brake against the box its end allows through the rest of the turn.
+
+        The end swings on an arc from where the turn is to where it is going.
+        Every point of that arc is within the sagitta of the straight line
+        between them, so the box is shrunk by both ends, plus the sagitta, plus
+        room for the tool to catch up with the end while it swings.
+        """
+        offset = self._gate.object_offset
+        box = (self._limits.box_min, self._limits.box_max)
+        if offset == (0.0, 0.0, 0.0) or self._orientation_goal is None:
+            self._profile.bounds = box
+            return
+        now = rotate(self._turn.orientation, offset)
+        then = rotate(self._orientation_goal, offset)
+        left = min(math.pi, angle_between(self._turn.orientation, self._orientation_goal))
+        sag = norm(offset) * (1.0 - math.cos(left / 2.0)) + OBJECT_MARGIN
+        # While turning, the end moves at up to length * turn speed, and the tool
+        # needs room to speed up to follow it: v^2 / 2a, with each axis's share of a.
+        swing = norm(offset) * norm(self._turn.velocity)
+        sag += swing * swing / (2.0 * self._limits.max_accel / math.sqrt(3.0))
+        lo, hi = [], []
+        for l, h, a, b in zip(*box, now, then):
+            low, high = max(l, l - min(a, b) + sag), min(h, h - max(a, b) - sag)
+            if low > high:
+                low = high = (low + high) / 2.0
+            lo.append(low)
+            hi.append(high)
+        self._profile.bounds = (tuple(lo), tuple(hi))  # type: ignore[assignment]
+
+    def on_target(
+        self,
+        point: Vec3,
+        now: float,
+        angles: Vec3 | None = None,
+        *,
+        orientation: Quat | None = None,
+        orientation_held: bool = False,
+        aim=None,
+    ) -> TargetCheck:
         """Take a target in metres in the base frame, and optional tool angles in radians.
 
         Angles are (yaw, tilt_x, tilt_y) from the configured tool orientation.
-        Without them the tool returns to the configured orientation.
+        Without them the tool returns to the configured orientation. Looking
+        gives a finished orientation instead, already held to its own limits.
         """
         if self._gate.latched:
             self.stats.ignored += 1
@@ -124,14 +189,21 @@ class FollowMode:
             self.stats.ignored += 1
             return TargetCheck(Verdict.IGNORED, reason=self._gate.latch_reason)
 
-        check = self._limiter.check_target(point, last_accepted=self._last_accepted, actual=actual)
+        if orientation is None:
+            held, angles_clamped = self.clamp_angles(angles)
+            self.last_angles = (tuple(angles) if angles is not None else held, held)  # type: ignore[assignment]
+            goal_q = tool_orientation(self._base_orientation, *held)
+        else:
+            goal_q, angles_clamped = orientation, orientation_held
+            held = tool_angles(self._base_orientation, goal_q)
+            self.last_angles = (held, held)
+        end_offset = rotate(goal_q, self._gate.object_offset)
+        check = self._limiter.check_target(point, last_accepted=self._last_accepted, actual=actual, end_offset=end_offset)
         accepted = check.point if check.verdict is not Verdict.REJECT else None
         self.last_target = (tuple(point), accepted, now)  # type: ignore[assignment]
-        held, angles_clamped = self.clamp_angles(angles)
-        self.last_angles = (tuple(angles) if angles is not None else held, held)  # type: ignore[assignment]
         if check.verdict is not Verdict.REJECT:
             assert check.point is not None
-            problem = self._gate.reach_problem(check.point, tool_orientation(self._base_orientation, *held))
+            problem = self._gate.reach_problem(check.point, goal_q)
             if problem:
                 check = TargetCheck(Verdict.REJECT, check.point, check.clamped, problem)
                 self.last_target = (tuple(point), None, now)  # type: ignore[assignment]
@@ -142,7 +214,7 @@ class FollowMode:
 
         if not self.state.moving:
             try:
-                self._start_run(held, angles is not None)
+                self._start_run(goal_q, "the angle sent" if angles is not None or orientation is not None else "its resting angle")
             except MotionRefused as e:
                 self._to_idle()
                 self.stats.ignored += 1
@@ -160,20 +232,19 @@ class FollowMode:
         if check.clamped or angles_clamped:
             self.stats.clamped += 1
         self._last_accepted = check.point
-        self._orientation_goal = tool_orientation(self._base_orientation, *held)
+        self._set_goal_orientation(goal_q, aim)
         self._goal = self._filter(check.point, now)
         self._watchdog.feed(now)
         return check
 
-    def _start_run(self, held: Vec3, angles_sent: bool) -> None:
+    def _start_run(self, goal: Quat, to: str) -> None:
         """Begin a run of setpoints from where the tool is. Raises MotionRefused."""
         start = self._gate.begin()
         self._profile.reset(start[0])
         self._turn.reset(start[1])
         self._filter.reset()
-        turn = angle_between(start[1], tool_orientation(self._base_orientation, *held))
+        turn = angle_between(start[1], goal)
         if turn > TURN_NOTICE:
-            to = "the angle sent" if angles_sent else "its resting angle"
             self.turn_notice = f"The tool turns {math.degrees(turn):.0f}° to {to} first, over a few seconds"
 
     def on_move(self, point: Vec3, now: float, angles: Vec3 | None = None, speed: float | None = None) -> tuple[bool, str]:
@@ -187,10 +258,12 @@ class FollowMode:
         if self._gate.latched:
             self.stats.ignored += 1
             return False, f"Stopped: {self._gate.latch_reason}"
-        goal, clamped = self.workspace.clamp(point)
         held, angles_clamped = self.clamp_angles(angles)
         self.last_angles = (tuple(angles) if angles is not None else held, held)  # type: ignore[assignment]
-        problem = self._gate.reach_problem(goal, tool_orientation(self._base_orientation, *held))
+        goal_q = tool_orientation(self._base_orientation, *held)
+        goal, clamped, fits = self.workspace.clamp_with(point, rotate(goal_q, self._gate.object_offset))
+        problem = "" if fits else "The held object does not fit in the box pointing this way"
+        problem = problem or self._gate.reach_problem(goal, goal_q)
         if problem:
             self.last_target = (tuple(point), None, now)  # type: ignore[assignment]
             self.stats.rejected += 1
@@ -199,7 +272,7 @@ class FollowMode:
         self.last_target = (tuple(point), goal, now)  # type: ignore[assignment]
         if not self.state.moving:
             try:
-                self._start_run(held, angles is not None)
+                self._start_run(goal_q, "the angle sent" if angles is not None else "its resting angle")
             except MotionRefused as e:
                 self._to_idle()
                 self.stats.ignored += 1
@@ -212,7 +285,7 @@ class FollowMode:
         self.move_speed = self._limits.approach_speed if speed is None else speed * self._limits.max_speed
         self._last_accepted = None
         self._goal = goal
-        self._orientation_goal = tool_orientation(self._base_orientation, *held)
+        self._set_goal_orientation(goal_q)
         self.stats.moves += 1
         if clamped or angles_clamped:
             self.stats.clamped += 1
@@ -239,8 +312,9 @@ class FollowMode:
             self.state = FollowState.PAUSED
             return
         speed = self._limits.approach_speed if self.state is FollowState.APPROACH else self._limits.max_speed
+        orientation = self._step_turn()
+        self._brake_box()
         setpoint = self._profile.step(self._goal, speed, self._gate.dt)
-        orientation = self._turn.step(self._orientation_goal, self._limits.max_angular_speed, self._gate.dt)
         try:
             self._gate.servo_to(setpoint, orientation)
         except MotionRefused:
@@ -251,8 +325,9 @@ class FollowMode:
 
     def _tick_move(self) -> None:
         assert self._goal is not None
+        orientation = self._step_turn()
+        self._brake_box()
         setpoint = self._profile.step(self._goal, self.move_speed, self._gate.dt)
-        orientation = self._turn.step(self._orientation_goal, self._limits.max_angular_speed, self._gate.dt)
         try:
             self._gate.servo_to(setpoint, orientation)
         except MotionRefused:
@@ -318,6 +393,7 @@ class FollowMode:
         self.state = FollowState.IDLE
         self.move_from = None
         self._orientation_goal = self._base_orientation
+        self._aim = None
         self._last_accepted = None
         self._goal = None
         self._watchdog.disarm()

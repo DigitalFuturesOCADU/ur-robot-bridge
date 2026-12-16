@@ -125,24 +125,25 @@ A clip is joint positions sampled at 125 Hz while the arm moved, plus the TCP po
 - **Getting to the start.** Playback waits for the arm to be still, then moves to the clip's first joint positions at the approach share of the joint speed cap, with the tool at no more than the approach speed. If that move would leave the box, the clip is refused.
 - **Who has the arm.** One mode moves the arm at a time. `/clip/play` while following ends following without a stop. Targets are ignored while a clip plays. When the clip ends, the next target starts following with the usual first-target rule. `/clip/stop` stops and holds without latching. `/stop` latches as always.
 
-### 4b. Looking (planned)
+### 4b. Looking
 
-Not built yet. The arm behaves like a desk lamp. A sender gives a point to look at, and the whole arm turns and reaches so that a chosen tool axis points at it from a set distance. The sender does not say where the tool goes. The bridge works that out.
+The arm behaves like a desk lamp. A sender gives a point to look at, and the whole arm turns and reaches so that a chosen tool axis points at it from a set distance. The sender does not say where the tool goes. The bridge works that out, in `look.py`.
 
-- **Tool frame.** The origin is the gripper tip, the TCP at the centre of the fingertip pads. Its x, y and z axes are the TCP frame's, with z straight out of the fingers. Which way x and y face depends on how the gripper is mounted on the flange **(to check on the arm)**. The 3D view draws all three, red, green and blue, so students pick the axis that lines up with their object without knowing the frame.
-- **Look axis.** One of +x, -x, +y, -y, +z, -z, default +z. It describes the object in the gripper, so it is a setting, not part of each motion message. The window has a picker, and senders use `/look/axis`. It resets to the config default when the bridge starts.
-- **Where the tool goes.** On the line from the arm's shoulder (above the base, at the height of joint 2) to the look point, `distance` short of the look point. Distances are measured from the gripper tip. The arm reaches toward what it looks at. When the look point moves around the table the base swings to follow, when it moves away the arm stretches, and when it moves closer the arm pulls back. The tool is held to the box like any target. If the look point is out of reach, the tool stops at the box and still points at it, and that counts as clamped.
-- **Which way the tool turns.** The tool turns with the base, as a lamp's head does. Its resting orientation is the configured one, turned around the vertical by how far the look point is around the base from the box centre. From there it takes the smallest turn that points the look axis at the look point. So the gripper keeps the same relation to the arm as it swings, the same message always gives the same pose, and wrist 3 does not wind up. An optional roll, in degrees, turns the tool around the look axis.
-- **Limits.** The look point moves through the same filter, step limit, speed and acceleration caps as `/target`, applied to the tool position the bridge works out. How far the tool may turn from its resting orientation is held to `limits.max_look_turn`, 90° as set by the maintainer, so the arm can point sideways at people, and an aim past it is pulled to the limit and counted as clamped. Roll is held to `limits.max_yaw`.
-- **Object length.** How far the held object reaches past the gripper tip along the look axis, in centimetres, default 0, set with the look axis. With a length set, the gate checks the object's end as well as the gripper tip against the box, in every mode: follow, looking, and clips. The box is convex, so both ends inside means the whole object is inside. A long object shrinks the reachable box in the direction it points.
-- **Joint check first.** Large turns are where UR arms reach wrist singularities and joint limits, and fault. The gate now checks `/target` and `/move` setpoints in joint space (see the gate, above), and refuses goals out of reach before they start. Looking will go through the same checks. Looking may also need to slow near a straight arm, rather than stop, which the joint check does not do yet.
+- **Tool frame.** The origin is the gripper tip, the TCP at the centre of the fingertip pads. Its x, y and z axes are the TCP frame's, with z straight out of the fingers. Which way x and y face depends on how the gripper is mounted on the flange **(to check on the arm)**. The 3D view draws all three at the tool, red, green and blue, with the look axis longer, so students pick the axis that lines up with their object without knowing the frame.
+- **Look axis.** One of +x, -x, +y, -y, +z, -z, default `look.axis` in the config, +z. It describes the object in the gripper, so it is a setting, not part of each motion message. The window has a picker, and senders use `/look/axis`. It resets to the config when the bridge starts.
+- **Where the tool goes.** On the line from a pivot `look.pivot_height` above the base, 90 cm by default, to the look point, `distance` short of the look point. Distances are measured from the gripper tip. The pivot was first planned at the shoulder (18 cm up), but from there things on the table put the tool down on the box floor, turned about 70°. From 90 cm the tool hovers above the table and looks down at them, turned 38 to 49°, like a lamp head. The arm reaches toward what it looks at. When the look point moves around the table the base swings to follow, when it moves away the arm stretches, and when it moves closer the arm pulls back. The tool is held to the box like any target. If the look point is out of reach, the tool stops at the box and re-aims from there, and that counts as clamped.
+- **Which way the tool turns.** The tool turns with the base, as a lamp's head does. Its resting orientation is the configured one, turned around the vertical by how far the look point is around the base from the box centre, up to `limits.max_yaw`. From there it takes the smallest turn that points the look axis at the look point. So the gripper keeps the same relation to the arm as it swings, the same message gives the same pose, and wrist 3 does not wind up. An optional roll, in degrees, turns the tool around the look axis, held to `limits.max_yaw`.
+- **Aiming on the way.** The tool trails its goal while it moves, so each servo tick re-aims from where the setpoint is now. The tool keeps looking at the point as it travels, instead of turning to an aim meant for somewhere else.
+- **The wrist's dead spot.** Pointing the flange along the shoulder's axis, sideways to the arm, puts wrist 2 at 0. There, small turns of the tool need fast turns of wrists 1 and 3. Looking sideways at people runs into this often. The aim keeps the flange at least 25° from that axis, and a turn that would cut across it goes round it instead, 20° at a time. The look then misses by up to 25°, and Last messages says "aim held off the wrist's dead spot". The joint check still stops the arm if a joint would turn too fast.
+- **Limits.** Look targets go through the same watchdog, filter, step limit, speed and acceleration caps and reach check as `/target`, applied to the tool position the bridge works out. A look point that moves fast makes the tool position jump, which is refused like a jumping target. How far the tool may turn from its resting orientation is held to `limits.max_look_turn`, 90° as set by the maintainer, so the arm can point sideways at people. An aim past it is pulled to the limit and counted as clamped.
+- **Object length.** How far the held object reaches past the gripper tip along the look axis, in centimetres, default `look.object_length`, 0, set with the look axis. With a length set, the gate checks the object's end as well as the gripper tip against the box, in every mode: following, looking, `/move` and clips. The box is convex, so both ends inside means the whole object is. Goals keep the end 1 mm inside the box. While the tool turns, follow mode brakes against the box the end allows through the rest of the turn, plus room for the tool to catch up as the end swings. The length cannot change while the arm moves, or where the end would be outside the box.
 - **Look point.** In centimetres in the robot base frame, like `/target`, and allowed outside the box so the arm can look at a person beyond the table. Only the tool and the object are held to the box.
 
-Planned messages, stateless like `/target`:
+Messages, stateless like `/target`:
 
 | Address | Args | Meaning |
 |---|---|---|
-| `/look` | lx ly lz (look point, cm), distance (cm from the gripper tip), optional roll (degrees) | Reach toward the look point and point the look axis at it |
+| `/look` | lx ly lz (look point, cm), distance (cm from the gripper tip), optional roll (degrees) | Reach toward the look point and point the look axis at it. Stream it like `/target` |
 | `/look/axis` | axis (`+x` to `-z`), optional object length (cm) | Set the look axis and object length until changed |
 
 Two variants could follow if students need them. `/aim x y z lx ly lz` would fix the tool's position and only turn it. `/orbit` would place the tool on a sphere around the look point by azimuth and elevation.
@@ -165,6 +166,8 @@ The student version is [docs/MESSAGE_CARD.md](docs/MESSAGE_CARD.md). Keep the tw
 |---|---|---|---|
 | In | `/move` | x y z in cm, then optionally yaw, or yaw tilt_x tilt_y, in degrees, then optionally a speed (above 0, up to 1 of the speed cap) | Go to one point in a straight line and stop there, like a MoveL. Default speed is the approach speed, 5 cm/s |
 | In | `/target` | x y z in cm in the robot base frame, then optionally yaw, or yaw tilt_x tilt_y, in degrees | Tool position, clamped to the workspace box, and its angle. Without angles the tool keeps the configured orientation |
+| In | `/look` | lx ly lz (look point, cm), distance (cm from the gripper tip), optional roll (degrees) | Reach toward the look point and point the look axis at it, like a desk lamp. Streamed like `/target`. See section 4b |
+| In | `/look/axis` | axis (`+x` `-x` `+y` `-y` `+z` `-z`), optional object length (cm) | Which tool axis looks, and how far a held object reaches along it. Refused while the arm moves |
 | In | `/gripper` | amount (0 open, 1 closed), optional speed and force (each 0 to 1 of the configured caps, default 1) | Move the gripper fingers |
 | In | `/gripper/open`, `/gripper/close` | optional speed and force (0 to 1) | Open or close fully |
 | In | `/pose` | name, optional speed (above 0, up to 1 of the speed caps) | Move to a saved pose in joint space, like a MoveJ. Default is the approach speed |
@@ -255,6 +258,12 @@ max_joint_accel = 57.0    # degrees/s^2
 max_follow_joint_speed = 90.0  # degrees/s, each joint, /target and /move
 max_yaw = 90.0            # degrees
 max_tilt = 30.0           # degrees
+max_look_turn = 90.0      # degrees, how far /look may turn the tool from its resting angle
+
+[look]
+pivot_height = 90.0       # cm above the base, where /look's line starts
+axis = "+z"               # tool axis that points at the look point
+object_length = 0.0       # cm a held object reaches past the gripper tip
 
 [filter]
 min_cutoff = 1.0
@@ -313,9 +322,10 @@ allowed_origins = []      # extra web pages allowed to open a WebSocket
 - ~~Does URSim run reliably on Apple Silicon?~~ Yes. URSim 5.26 runs under amd64 emulation in Docker Desktop and takes about a minute to start. See `scripts/ursim.py`.
 - ~~servoL streaming or robot-side script?~~ `servoL` through `ur_rtde`, with its robot-side watchdog. See section 3.
 - The robot's own tool acceleration briefly exceeded the 0.5 m/s² setpoint cap in URSim, peaking at 0.6 m/s² for under 0.15 s, once when the approach handed over to following and once when the sender stopped. Every setpoint was within the cap, so this comes from `servoL`'s tracking. Check on the arm whether it matters.
-- ~~One fixed tool orientation, or allow orientation targets later.~~ `/target` takes yaw and tilt in degrees. Looking is planned in section 4b.
+- ~~One fixed tool orientation, or allow orientation targets later.~~ `/target` takes yaw and tilt in degrees. `/look` points a chosen axis at a point, section 4b.
 - ~~Looking: how far may the tool turn from its resting orientation?~~ 90°, set by the maintainer, so the arm can point sideways at people. A new limit for looking. The `/target` tilt limit stays 30°.
 - ~~Looking: metres or centimetres?~~ Centimetres, and everything people see or write moves to centimetres. See section 4c.
+- ~~Looking: where does the lamp's line start?~~ 90 cm above the base, set per arm as `look.pivot_height`. Chosen by the maintainer.
 - ~~Should `/move` run to its end after the sender goes quiet?~~ Yes, as `/pose` does, with `/stop`, the window's Stop and the robot-side watchdog still in force. Decided by the maintainer. See section 4.
 - ~~Who may clear a stop pressed at the window or by the robot?~~ Only the window. See section 4.
 - ~~Which orientation does the window's pendant readout use?~~ The rotation vector RX RY RZ in degrees, unless the lab pendants are set to something else.

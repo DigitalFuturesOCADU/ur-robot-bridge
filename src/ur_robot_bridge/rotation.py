@@ -55,6 +55,18 @@ def angular_velocity(prev: Quat, new: Quat, dt: float) -> Vec3:
     return (r[0] / dt, r[1] / dt, r[2] / dt)
 
 
+def rotate(q: Quat, v: Vec3) -> Vec3:
+    """v turned by q."""
+    w, x, y, z = mul(mul(q, (0.0, v[0], v[1], v[2])), conj(q))
+    return (x, y, z)
+
+
+def quat_from_axis_angle(axis: Vec3, angle: float) -> Quat:
+    """Turn by angle in radians about a unit axis."""
+    s = math.sin(angle / 2.0)
+    return (math.cos(angle / 2.0), axis[0] * s, axis[1] * s, axis[2] * s)
+
+
 def slerp(a: Quat, b: Quat, t: float) -> Quat:
     """Spherical interpolation from a toward b along the shortest path."""
     dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]

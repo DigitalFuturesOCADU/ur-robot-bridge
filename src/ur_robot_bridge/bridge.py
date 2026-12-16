@@ -22,13 +22,16 @@ from typing import Any, Callable
 from .clips import ClipError, ClipStore, check_name
 from . import kinematics, units
 from .config import Config
-from .driver.base import RobotDriver
+from .driver.base import DriverError, RobotDriver
 from .limits import PENDANT_TOOK_CONTROL, GripperGate, MotionGate, MotionRefused, TargetCheck, Verdict
 from .gripper import GripperDevice, describe
+from .look import LookSetting, look_pose
 from .messages import (
     ClipPlay,
     ClipStop,
     Gripper,
+    Look,
+    LookAxis,
     Message,
     MessageError,
     Move,
@@ -45,7 +48,7 @@ from .messages import (
 )
 from .modes.clips import ClipPlayer, Recorder, clip_from_recording, pose_clip
 from .modes.follow import TURN_NOTICE, FollowMode, FollowState
-from .rotation import Quat, matrix, quat_from_rotvec, tool_angles, tool_orientation
+from .rotation import Quat, matrix, quat_from_rotvec, rotate, tool_angles, tool_orientation
 
 log = logging.getLogger(__name__)
 
@@ -77,6 +80,11 @@ class Bridge:
         self._ticks = 0
         self._pendant_ticks = 0
         self.follow = FollowMode(self.gate, config)
+        # Which tool axis looks, and the held object along it. Resets to the
+        # config when the bridge starts.
+        self.look_setting = LookSetting(config.look.axis, config.look.object_length)
+        self.gate.set_object(self._object_offset(self.look_setting))
+        self._last_look: dict[str, Any] | None = None
         self.store = ClipStore(config.clips.folder)
         self.recorder = Recorder(self.gate, config, self.store)
         self.player = ClipPlayer(self.gate, config, self.store, self._lock, self._event)
@@ -175,6 +183,13 @@ class Bridge:
                         self._event(self.follow.turn_notice)
                         self.follow.turn_notice = None
                     return None, _target_result(check, self.follow.last_angles)
+                case Look(point, distance, roll):
+                    if self.player.active or self._freedrive_recording():
+                        self.follow.stats.ignored += 1
+                        return None, "Ignored while a clip plays or a recording by hand is on"
+                    return None, self._look(point, distance, roll)
+                case LookAxis(axis, length):
+                    return status_message(self._set_look_axis(axis, length)), None
                 case WorkspaceQuery():
                     return workspace_message(self.config.limits.box_min, self.config.limits.box_max), "Sent the box"
                 case Stop():
@@ -485,6 +500,7 @@ class Bridge:
                 "arm": arm,
                 "gripper": self._gripper_info(),
                 "target": self._target_info(),
+                "look": self._look_info(),
                 "latched": self.gate.latched,
                 "latch_reason": self.gate.latch_reason,
                 "sender_can_resume": self.gate.sender_can_resume,
@@ -545,6 +561,87 @@ class Bridge:
             return None
         return {"from": [round(v, 4) for v in start], "to": [round(v, 4) for v in goal], "speed": round(self.follow.move_speed, 4)}
 
+    # Looking
+
+    @staticmethod
+    def _object_offset(setting: LookSetting) -> tuple[float, float, float]:
+        return tuple(v * setting.length for v in setting.vector)  # type: ignore[return-value]
+
+    def _look(self, point, distance: float, roll: float) -> str:
+        """Work out the tool pose for a look point, then follow it like a target."""
+        now = self._clock()
+        pose = look_pose(
+            point,
+            distance,
+            roll,
+            rest=quat_from_rotvec(self.config.tool.orientation),
+            pivot=(0.0, 0.0, self.config.look.pivot_height),
+            setting=self.look_setting,
+            limits=self.config.limits,
+            workspace=self.gate.workspace,
+            base_joint=(self.gate.servo_joints_now() or self._driver.joint_positions())[0],
+            tcp=self.config.tool.tcp_offset,
+        )
+        self._last_look = {"point": point, "distance": distance, "roll": roll, "notes": list(pose.notes), "t": now}
+        if pose.problem:
+            self.follow.stats.rejected += 1
+            self.follow.stats.last_reject_reason = pose.problem
+            return f"Refused: {pose.problem}"
+        check = self.follow.on_target(
+            pose.position, now, orientation=pose.orientation, orientation_held=pose.clamped, aim=pose.aim
+        )
+        if self.follow.turn_notice:
+            self._event(self.follow.turn_notice)
+            self.follow.turn_notice = None
+        if check.verdict in (Verdict.REJECT, Verdict.IGNORED):
+            return _target_result(check, self.follow.last_angles)
+        text = "Looking" if check.verdict is Verdict.FOLLOW else "Approaching slowly, then looking"
+        notes = list(pose.notes)
+        if check.clamped and "held to the box" not in notes:
+            notes.append("held to the box")
+        return text + (f", {', '.join(notes)}" if notes else "")
+
+    def _set_look_axis(self, axis: str, length: float | None) -> str:
+        new = LookSetting(axis, self.look_setting.length if length is None else length)
+        offset = self._object_offset(new)
+        if offset != self.gate.object_offset:
+            if self.follow.state.moving or self.player.active:
+                return "Cannot change the look axis or object length while the arm moves. Stop or wait, then send it again"
+            try:
+                pose = self.gate.actual_pose()
+                here = quat_from_rotvec(tuple(pose[3:]))
+                end = tuple(p + o for p, o in zip(pose[:3], rotate(here, offset)))
+                if not self.gate.workspace.contains(end, tol=1e-3):
+                    return (
+                        "Cannot set the object length: from where the tool is, its end would be outside the box. "
+                        "Move the tool up or in first"
+                    )
+            except DriverError:
+                pass  # not connected; the gate checks again before any motion
+        self.look_setting = new
+        self.gate.set_object(offset)
+        text = f"Look axis {new.axis}, object {units.cm(new.length):.0f} cm"
+        self._event(text)
+        return text
+
+    def _look_info(self) -> dict[str, Any]:
+        last = self._last_look
+        info: dict[str, Any] = {
+            "axis": self.look_setting.axis,
+            "length": self.look_setting.length,
+            "pivot_height": self.config.look.pivot_height,
+            "last": None,
+        }
+        if last is not None:
+            info["last"] = {
+                "point": [round(v, 4) for v in last["point"]],
+                "distance": round(last["distance"], 4),
+                "roll": round(last["roll"], 4),
+                "notes": last["notes"],
+                "age": round(max(0.0, self._clock() - last["t"]), 2),
+            }
+        return info
+
     def _target_info(self) -> dict[str, Any] | None:
         """The latest target as sent and as accepted, and the filtered goal, for the window."""
         last = self.follow.last_target
@@ -556,7 +653,11 @@ class Bridge:
         return {
             "angles_requested": [round(v, 4) for v in sent_angles],
             "angles": [round(v, 4) for v in used_angles],
-            "axes": _axes(tool_orientation(quat_from_rotvec(self.config.tool.orientation), *used_angles)),
+            "axes": _axes(
+                self.follow.orientation_goal
+                if self.follow.looking and self.follow.orientation_goal is not None
+                else tool_orientation(quat_from_rotvec(self.config.tool.orientation), *used_angles)
+            ),
             "requested": [round(v, 4) for v in requested],
             "accepted": [round(v, 4) for v in accepted] if accepted else None,
             "goal": [round(v, 4) for v in goal] if goal else None,
@@ -576,6 +677,8 @@ class Bridge:
             how = "guide the arm by hand" if rec.freedrive else "from targets"
             return f'Recording "{rec.name}", {how}: {seconds:.1f} s'
         text = self.follow.move_text() if self.mode == "move" else _MODE_TEXT.get(self.mode, self.mode)
+        if self.mode == "follow" and self.follow.looking:
+            text = "Looking"
         turn = self.follow.turn_left()
         if turn > TURN_NOTICE:
             text += f", turning the tool ({math.degrees(turn):.0f}° to go)"
@@ -700,6 +803,6 @@ def _target_result(check: TargetCheck, angles: tuple) -> str:
 
 
 def _axes(q: Quat) -> dict[str, list[float]]:
-    """The tool's x axis and pointing (z) axis in the base frame, for drawing."""
+    """The tool's x, y and z axes in the base frame, for drawing. z points out of the fingers."""
     m = matrix(q)
-    return {"x": [round(m[i][0], 4) for i in range(3)], "z": [round(m[i][2], 4) for i in range(3)]}
+    return {axis: [round(m[i][j], 4) for i in range(3)] for j, axis in enumerate("xyz")}

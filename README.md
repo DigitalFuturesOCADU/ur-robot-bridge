@@ -66,6 +66,8 @@ Two ways to move: `/move x y z` goes to one point and stops, like a MoveL on the
 
 Tool angle: add degrees after x y z. `/target 0 -65 40 45` turns the tool 45° around the vertical, and `/target 0 -65 40 45 10 -15` also tilts it 10° about x and -15° about y. Leave them out to keep the tool in its configured orientation. Yaw is held to 90° and tilt to 30° either way unless the config says otherwise.
 
+Looking: `/look lx ly lz distance` points the arm at a point like a desk lamp. The bridge places the tool on a line from 90 cm above the base to the look point, `distance` cm short of it, and turns it so the chosen tool axis points at it. `/look/axis +x 12` picks the axis and the length of a held object, which the bridge keeps in the box too. Stream `/look` like `/target`. See SPEC section 4b.
+
 Gripper: `/gripper/open`, `/gripper/close`, or `/gripper 0.4` to close it 40%. Optional speed and force follow, each 0 to 1 of the config's caps, as in `/gripper/close 0.3 0.5`. The bridge sends `/gripper/state amount holding moving ready`. Senders are ignored while the arm is stopped. The window's Gripper card works at any time. Activate the gripper from the window or the pendant after power-up.
 
 The window: under the 3D view, the Pendant line shows the same pose as the pendant's Move screen (Feature: Base), in mm and degrees. Try a point sends one `/move` and shows its text. Last messages lists what arrived and what the bridge did with it. Tuning and internal counters are in the collapsed Instructor section. Each WebSocket sender gets `/workspace` with the box in cm when it connects; OSC senders can ask with `/workspace`.

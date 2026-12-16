@@ -173,6 +173,37 @@ $("try-send").addEventListener("click", () => {
   if (args) control("/api/move", { args });
 });
 
+// Looking: the look axis and the held object's length.
+let lookAxis = null;
+let lookLengthTouched = false;
+document.querySelectorAll("[data-axis]").forEach((b) =>
+  b.addEventListener("click", () => control("/api/look/axis", { args: [b.dataset.axis] })));
+$("look-length").addEventListener("input", () => { lookLengthTouched = true; });
+$("look-set").addEventListener("click", async () => {
+  const v = $("look-length").value.trim();
+  if (v === "" || !isFinite(+v) || +v < 0) {
+    $("control-reply").textContent = "The object length is a number of cm, 0 or more";
+    return;
+  }
+  await control("/api/look/axis", { args: [lookAxis || "+z", +v] });
+  lookLengthTouched = false;
+});
+function renderLook(s) {
+  const look = s.look;
+  if (!look) return;
+  lookAxis = look.axis;
+  document.querySelectorAll("[data-axis]").forEach((b) => b.classList.toggle("on", b.dataset.axis === look.axis));
+  if (!lookLengthTouched && document.activeElement !== $("look-length")) $("look-length").value = one(look.length * 100);
+  let text = `Axis ${look.axis}, object ${one(look.length * 100)} cm. Line from ${one(look.pivot_height * 100)} cm above the base.`;
+  const last = look.last;
+  if (last && last.age < 5) {
+    text += ` Looking at [${last.point.map((v) => one(v * 100)).join(", ")}] cm from ${one(last.distance * 100)} cm`;
+    if (last.notes.length) text += `, ${last.notes.join(", ")}`;
+    text += ".";
+  }
+  setText("look-text", text);
+}
+
 // Last messages
 function renderRecent(s) {
   const rows = s.recent || [];
@@ -331,6 +362,7 @@ function render(s) {
   renderPosition(s);
   renderClips(s);
   renderGripper(s);
+  renderLook(s);
   renderRecent(s);
   if (!tryFilled && s.position) fillTryFromTool();
 

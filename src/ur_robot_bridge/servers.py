@@ -115,6 +115,7 @@ class Servers:
         app.router.add_post("/api/gripper", self._api_gripper)
         app.router.add_post("/api/gripper/activate", self._api_gripper_activate)
         app.router.add_post("/api/move", self._api_move)
+        app.router.add_post("/api/look/axis", self._api_look_axis)
         self._runner = web.AppRunner(app, access_log=None)
         await self._runner.setup()
         try:
@@ -282,6 +283,18 @@ class Servers:
             return str(reply.args[0]) if reply is not None else ""
 
         return await self._clip_call(request, move)
+
+    async def _api_look_axis(self, request: web.Request) -> web.Response:
+        def look_axis(b):
+            args = b.get("args")
+            if not isinstance(args, list) or not args or not isinstance(args[0], str):
+                raise ValueError("args must be an axis, then optionally a length in cm")
+            if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in args[1:]):
+                raise ValueError("the object length must be a number")
+            reply = self._bridge.handle(Message("/look/axis", tuple(args)), source="window")
+            return str(reply.args[0]) if reply is not None else ""
+
+        return await self._clip_call(request, look_axis)
 
     async def _ws(self, request: web.Request) -> web.StreamResponse:
         origin = request.headers.get("Origin")

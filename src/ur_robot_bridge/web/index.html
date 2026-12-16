@@ -78,6 +78,28 @@
     </section>
 
 
+    <section class="card" id="look-card">
+      <h2>Looking</h2>
+      <p class="hint">Which tool axis points at the look point of <span class="mono">/look</span>.
+        In the view, <span class="ax-x">x</span> <span class="ax-y">y</span> <span class="ax-z">z</span> are drawn at the tool.</p>
+      <div class="look-axes" role="group" aria-label="Look axis">
+        <button type="button" class="action" data-axis="+x">+x</button>
+        <button type="button" class="action" data-axis="-x">-x</button>
+        <button type="button" class="action" data-axis="+y">+y</button>
+        <button type="button" class="action" data-axis="-y">-y</button>
+        <button type="button" class="action" data-axis="+z">+z</button>
+        <button type="button" class="action" data-axis="-z">-z</button>
+      </div>
+      <div class="try-grid">
+        <label for="look-length">object</label><input id="look-length" type="number" min="0" step="1" inputmode="decimal">
+        <span class="muted">cm past the gripper tip, along the axis</span>
+      </div>
+      <div class="clip-row"><button id="look-set" type="button" class="action">Set length</button></div>
+      <p id="look-text" class="mono"></p>
+      <p class="hint">The object's end is kept in the box too. Senders set these with
+        <span class="mono">/look/axis</span>. Both go back to the config when the bridge starts.</p>
+    </section>
+
     <section class="card" id="gripper-card">
       <h2>Gripper <span id="gripper-model" class="muted"></span></h2>
       <p id="gripper-text" class="mono"></p>

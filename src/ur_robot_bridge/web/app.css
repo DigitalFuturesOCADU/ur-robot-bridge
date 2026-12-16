@@ -140,6 +140,15 @@ table.clips tr.playing td { color: var(--busy); font-weight: 600; }
 .try-grid input, .try-grid select { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); min-width: 0; }
 #try-message { margin: 8px 0; padding: 6px 8px; border: 1px dashed var(--line); border-radius: 6px; overflow-wrap: anywhere; }
 
+/* Looking */
+.look-axes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin: 6px 0; }
+.look-axes button { padding: 4px 0; font-family: ui-monospace, monospace; }
+.look-axes button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.ax-x { color: #d0453a; font-weight: 600; }
+.ax-y { color: #2f9e5a; font-weight: 600; }
+.ax-z { color: #3a6fd0; font-weight: 600; }
+#look-card .try-grid { grid-template-columns: auto 5em 1fr; }
+
 /* Last messages */
 table.recent td:first-child { color: var(--muted); white-space: nowrap; width: 4em; }
 table.recent td:last-child { text-align: left; }

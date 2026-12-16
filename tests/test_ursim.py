@@ -334,6 +334,65 @@ def test_tool_angles_on_ursim(bridge):
     _no_protective_stop(bridge)
 
 
+def _look_sweep(b: Bridge, path, seconds: float, watch=None) -> None:
+    """Send path(t) as /look at 30 a second, as a sketch would."""
+    start = time.monotonic()
+    while (t := time.monotonic() - start) < seconds:
+        b.handle(Message("/look", path(t)))
+        if watch:
+            watch()
+        assert not b.gate.latched, b.gate.latch_reason
+        time.sleep(1 / 30)
+
+
+def test_look_points_the_tool_at_the_look_point(bridge):
+    from ur_robot_bridge.look import LookSetting, looks_at
+    from ur_robot_bridge.rotation import quat_from_rotvec
+
+    _look_sweep(bridge, lambda t: [5, -70, 6, 30], 14.0)
+    pose = _pose(bridge)
+    off = looks_at(tuple(pose[:3]), quat_from_rotvec(tuple(pose[3:])), LookSetting(), (0.05, -0.7, 0.06))
+    assert math.degrees(off) < 1.0
+    assert math.dist(pose[:3], (0.05, -0.7, 0.06)) == pytest.approx(0.30, abs=0.01)
+    assert bridge.snapshot()["status_text"].startswith("Looking")
+    _no_protective_stop(bridge)
+
+
+def test_looking_round_at_people_keeps_the_wrist_moving_smoothly(bridge):
+    """Looking sideways at heads would point the flange along the shoulder's
+    axis, where wrist 2 is at 0. The aim keeps off it, so nothing stops."""
+    lowest = [1.0]
+
+    def watch():
+        with bridge._lock:
+            q = bridge.gate.actual_joints()
+        lowest[0] = min(lowest[0], abs(math.sin(q[4])))
+
+    def heads(t):
+        return [150 * math.sin(t / 4), -120 * abs(math.cos(t / 4)) - 30, 140, 60]
+
+    _look_sweep(bridge, heads, 22.0, watch)
+    assert math.degrees(math.asin(lowest[0])) > 15
+    _no_protective_stop(bridge)
+
+
+def test_a_held_object_stays_in_the_box_on_ursim(bridge):
+    from ur_robot_bridge.rotation import quat_from_rotvec, rotate
+
+    assert bridge.handle(Message("/look/axis", ["+z", 15])).args[0] == "Look axis +z, object 15 cm"
+    lowest = [1.0]
+
+    def watch():
+        pose = _pose(bridge)
+        end = rotate(quat_from_rotvec(tuple(pose[3:])), (0.0, 0.0, 0.15))
+        lowest[0] = min(lowest[0], pose[2] + end[2])
+
+    _look_sweep(bridge, lambda t: [30 * math.sin(t / 3), -70 + 15 * math.cos(t / 4), 6, 25], 16.0, watch)
+    # The robot trails its setpoints by a little, so allow a few millimetres.
+    assert lowest[0] > bridge.config.limits.box_min[2] - 0.004
+    _no_protective_stop(bridge)
+
+
 def test_gripper_urcap_answers_without_a_gripper(config):
     """URSim runs the Robotiq URCap, but has no gripper to drive. The bridge
     connects, reports that, and sends no moves. Moves need a hardware check."""

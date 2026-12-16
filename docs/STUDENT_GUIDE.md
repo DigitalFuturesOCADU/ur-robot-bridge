@@ -37,9 +37,10 @@ The fake robot moves exactly as told, so you can try everything without the arm.
 
 The window has:
 
-- **The status line.** What the arm is doing, in words: Idle, Moving, Arrived, Following, Paused, Stopped.
-- **Arm and workspace.** A 3D view of the arm, the box, the tool and your latest point. Under it, the tool's position in cm with yaw and tilt, and the **Pendant** line, which is the same pose as the pendant would show it.
+- **The status line.** What the arm is doing, in words: Idle, Moving, Arrived, Following, Looking, Paused, Stopped.
+- **Arm and workspace.** A 3D view of the arm, the box, the tool and your latest point. With `/look`, also the look point and the tool's x, y and z. Under it, the tool's position in cm with yaw and tilt, and the **Pendant** line, which is the same pose as the pendant would show it.
 - **Try a point.** Type x, y, z and send it as a `/move`.
+- **Looking.** Which tool axis `/look` points, and the length of the object the gripper holds.
 - **Last messages.** The last ten messages that arrived, and what the bridge did with each one. Look here first when the arm does not do what you expected.
 - **Poses and clips.** Waypoints and recorded motions saved in the window.
 
@@ -75,7 +76,22 @@ A new `/move` while one is under way replaces it. To visit points in order, send
 
 [examples/p5js/follow-mouse](../examples/p5js/follow-mouse/) streams the mouse position.
 
-## 5. Poses and clips
+## 5. Look at things
+
+`/look lx ly lz distance` points the arm at a point, like a desk lamp. You give the point to look at and how far from it the gripper tip should stay, in cm. The bridge works out where the tool goes. It reaches toward the point along a line from 90 cm above the base, and turns so the look axis points at it. Add a roll in degrees at the end to turn the tool around the look axis.
+
+```
+/look 0 -70 6 25         look at something on the table, from 25 cm away
+/look 120 -60 150 60     look at someone's head beside the table, from 60 cm
+/look 0 -70 6 25 45      the same as the first, rolled 45°
+```
+
+- **Stream it like `/target`.** Send it 20 to 60 times a second. When the stream stops, the arm pauses. Move the look point smoothly, since a jump in where the tool goes is refused.
+- **Pick the look axis for your object.** In the window's Looking card, the 3D view draws the tool's x, y and z in red, green and blue. Pick the one that points the way your object should. +z points straight out of the fingers. A sketch can set it with `/look/axis +x`.
+- **Set the object's length.** If your object reaches past the gripper tip, type how far in cm and press Set length, or send `/look/axis +z 12`. The bridge then keeps the object's end in the box too, in every mode. Change these only while the arm is still.
+- **The look is not always exact.** The tool stays in the box, turns at most 90° from fingers down, and keeps its wrist away from a position where it would have to spin. When any of these holds the look back, Last messages says which.
+
+## 6. Poses and clips
 
 - **A pose is a saved waypoint.** Move the arm to where you want it, then press Save pose in the window and give it a name. To get it there, use Try a point, or jog on the pendant as in step 1. Jogging takes control from the bridge, which stops and says so. Save your poses, then press Resume in the window to hand control back. Resume does not move the arm. `/pose name` goes back there, like a MoveJ, at 5 cm/s or at a speed from 0 to 1. The table shows where each pose ends, and Copy /move gives the same point as a `/move`.
 - **A clip is a recorded motion.** Record it by guiding the arm by hand, or from the targets a sketch sends. `/clip/play name` plays it, `/clip/stop` stops it.
@@ -94,7 +110,7 @@ function goNext() {
 if (msg.args[0].startsWith("At pose")) goNext();
 ```
 
-## 6. Stopping
+## 7. Stopping
 
 - **Stop in the window** (the button, or Space) stops the arm. Only the window's Resume clears it.
 - **`/stop` from your sketch** stops the arm too. Your sketch can clear its own stop with `/resume`.

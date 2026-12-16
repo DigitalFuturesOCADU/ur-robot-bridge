@@ -21,7 +21,7 @@ from . import kinematics, units
 from .config import Config, GripperConfig, LimitsConfig
 from .driver.base import DriverError, Joints6, RobotDriver
 from .gripper import GripperDevice, GripperMove
-from .rotation import Quat, angle_between, angular_velocity, conj, mul, quat_from_rotvec, rotvec_from_quat
+from .rotation import Quat, angle_between, angular_velocity, conj, mul, quat_from_rotvec, rotate, rotvec_from_quat
 from .vec import Vec3, add, dist, is_finite, norm, scale, sub
 
 log = logging.getLogger(__name__)
@@ -43,6 +43,27 @@ class Workspace:
 
     def contains(self, p: Vec3, tol: float = 0.0) -> bool:
         return all(lo - tol <= v <= hi + tol for v, lo, hi in zip(p, self.min, self.max))
+
+    def clamp_with(self, p: Vec3, end_offset: Vec3) -> tuple[Vec3, bool, bool]:
+        """Clamp p so that p and p + end_offset are both in the box.
+
+        For a held object reaching end_offset past the tool. The box is convex,
+        so both ends inside means the whole object is. The end is kept
+        END_MARGIN inside, so a moving arm has room to round off. Returns the
+        point, whether it was clamped, and whether the object fits at all this way.
+        """
+        m = END_MARGIN if any(end_offset) else 0.0
+        lows = [max(lo, lo - o + m) for lo, o in zip(self.min, end_offset)]
+        highs = [min(hi, hi - o - m) for hi, o in zip(self.max, end_offset)]
+        if any(lo > hi for lo, hi in zip(lows, highs)):
+            out, clamped = self.clamp(p)
+            return out, clamped, False
+        out = tuple(min(max(v, lo), hi) for v, lo, hi in zip(p, lows, highs))
+        return out, out != tuple(p), True  # type: ignore[return-value]
+
+
+# How far inside the box a held object's end is kept, at goals.
+END_MARGIN = 1e-3  # m
 
 
 class Verdict(Enum):
@@ -67,7 +88,9 @@ class Limiter:
         self.limits = limits
         self.workspace = Workspace(limits.box_min, limits.box_max)
 
-    def check_target(self, point: Vec3, *, last_accepted: Vec3 | None, actual: Vec3) -> TargetCheck:
+    def check_target(
+        self, point: Vec3, *, last_accepted: Vec3 | None, actual: Vec3, end_offset: Vec3 = (0.0, 0.0, 0.0)
+    ) -> TargetCheck:
         """Clamp a target to the box and check its step.
 
         With no last accepted target (first target, or the first after a stop),
@@ -77,7 +100,10 @@ class Limiter:
         """
         if len(point) != 3 or not is_finite(point):
             return TargetCheck(Verdict.REJECT, reason="Target is not three finite numbers")
-        clamped_point, clamped = self.workspace.clamp(point)
+        # end_offset is a held object, from the gripper tip to its end in the base frame.
+        clamped_point, clamped, fits = self.workspace.clamp_with(point, end_offset)
+        if not fits:
+            return TargetCheck(Verdict.REJECT, clamped_point, clamped, "The held object does not fit in the box pointing this way")
         max_step = self.limits.max_step
         if last_accepted is None:
             near = dist(clamped_point, actual) <= max_step
@@ -128,6 +154,10 @@ class MotionProfile:
         self.velocity = (0.0, 0.0, 0.0)
 
     def step(self, goal: Vec3, max_speed: float, dt: float) -> Vec3:
+        if self.bounds is not None:
+            # Bounds that change, as a held object turns, can leave the goal or
+            # the setpoint outside. Heading for the goal held inside brings it back in.
+            goal = tuple(min(max(v, lo), hi) for v, lo, hi in zip(goal, *self.bounds))  # type: ignore[assignment]
         to_goal = sub(goal, self.position)
         d = norm(to_goal)
         if d > 0.0:
@@ -155,8 +185,13 @@ class MotionProfile:
             (-braking_speed(p - l, a_axis, dt), braking_speed(h - p, a_axis, dt))
             for p, l, h in zip(self.position, lo, hi)
         ]
-        # First the braking that must happen now, which is at most a_axis * dt per axis.
+        # First the braking that must happen now, which is at most a_axis * dt per
+        # axis in a fixed box. A box that shrinks, as a held object turns, can ask
+        # for more, so it is held to the cap too.
         base = tuple(min(max(v, e[0]), e[1]) for v, e in zip(self.velocity, env))
+        brake = sub(base, self.velocity)
+        if norm(brake) > dv_max:
+            base = add(self.velocity, scale(brake, dv_max / norm(brake)))
         budget = max(0.0, dv_max - norm(sub(base, self.velocity)))
         # Then move toward the desired velocity with what is left. Both ends lie
         # inside the allowed velocities, and so does every point between them.
@@ -275,6 +310,8 @@ class JointPath:
         self._tcp = config.tool.tcp_offset
         self._workspace = workspace
         self.dt = config.servo.dt
+        # A held object, from the gripper tip to its end in the tool frame.
+        self.end_offset: Vec3 = (0.0, 0.0, 0.0)
         self.q: Joints6 | None = None
         self._qd: tuple[float, ...] = (0.0,) * 6
         self._p: Vec3 = (0.0, 0.0, 0.0)
@@ -302,6 +339,9 @@ class JointPath:
         position, orientation = kinematics.frame(q, self._tcp)
         if not self._workspace.contains(position, tol=1e-6):
             return JointStep(q, f"Setpoint {_fmt(position)} is outside the workspace box")
+        problem = object_problem(self._workspace, position, orientation, self.end_offset)
+        if problem:
+            return JointStep(q, problem)
         lim, dt = self._limits, self.dt
         qd = tuple((a - b) / dt for a, b in zip(q, self.q))
         velocity = scale(sub(position, self._p), 1.0 / dt)
@@ -360,6 +400,9 @@ class MotionGate:
         self._servo_q: Joints6 | None = None
         # The last goal found reachable, with its joints, to start the next check from.
         self._reach: tuple[Vec3, Quat, Joints6] | None = None
+        # A held object, from the gripper tip to its end in the tool frame. Its
+        # end is held to the box as well as the tool, in every mode.
+        self.object_offset: Vec3 = (0.0, 0.0, 0.0)
         self.freedrive_on = False
 
     # Lifecycle
@@ -433,7 +476,21 @@ class MotionGate:
 
     def new_joint_path(self) -> JointPath:
         """A JointPath with the gate's rules, for checking a planned path ahead of time."""
-        return JointPath(self._cfg, self.workspace)
+        path = JointPath(self._cfg, self.workspace)
+        path.end_offset = self.object_offset
+        return path
+
+    def servo_joints_now(self) -> Joints6 | None:
+        """The joints for the last setpoint, as the joint check worked them out."""
+        return self._servo_q
+
+    def set_object(self, offset: Vec3) -> None:
+        """Set the held object, from the gripper tip to its end in the tool frame."""
+        self.object_offset = tuple(offset)  # type: ignore[assignment]
+        self._joints.end_offset = self.object_offset
+
+    def object_end(self, position: Vec3, orientation: Quat) -> Vec3:
+        return add(position, rotate(orientation, self.object_offset))
 
     # Motion
 
@@ -448,6 +505,11 @@ class MotionGate:
             self._refuse(
                 f"The tool is outside the workspace box, at {_fmt(position)}. "
                 "Move it inside with the teach pendant, then resume"
+            )
+        if object_problem(self.workspace, position, orientation, self.object_offset, tol=1e-3):
+            self._refuse(
+                f"The held object's end is outside the workspace box, at {_fmt(self.object_end(position, orientation))}. "
+                "Move the tool with the teach pendant, or set the object length to 0, then resume"
             )
         q = self._check_model(pose)
         try:
@@ -489,6 +551,12 @@ class MotionGate:
             self._refuse(
                 f"The tool is outside the workspace box, at {_fmt(tuple(pose[:3]))}. "
                 "Move it inside with the teach pendant, then resume"
+            )
+        here = quat_from_rotvec(tuple(pose[3:]))  # type: ignore[arg-type]
+        if object_problem(self.workspace, tuple(pose[:3]), here, self.object_offset, tol=1e-3):  # type: ignore[arg-type]
+            self._refuse(
+                f"The held object's end is outside the workspace box, at {_fmt(self.object_end(tuple(pose[:3]), here))}. "  # type: ignore[arg-type]
+                "Move the tool with the teach pendant, or set the object length to 0, then resume"
             )
         self._prev = None
         self._joints.reset(q)
@@ -560,6 +628,9 @@ class MotionGate:
             self._refuse(f"Setpoint acceleration of {units.cm(accel):.1f} cm/s^2 is over the cap")
         if len(orientation) != 4 or not is_finite(orientation):
             self._refuse("Setpoint orientation is not a quaternion")
+        problem = object_problem(self.workspace, position, orientation, self.object_offset)
+        if problem:
+            self._refuse(problem)
         turn = angle_between(self._prev_q, orientation)
         if turn > limits.max_angular_speed * self.dt * (1 + 1e-6) + 1e-9:
             self._refuse(f"Setpoint turn of {math.degrees(turn):.2f} degrees is over the angular speed cap")
@@ -728,6 +799,16 @@ class MotionGate:
     def _refuse(self, reason: str) -> NoReturn:
         self.stop(reason, latch=True)
         raise MotionRefused(reason)
+
+
+def object_problem(workspace: Workspace, position: Vec3, orientation: Quat, offset: Vec3, tol: float = 1e-6) -> str:
+    """Why a held object's end is outside the box with the tool here, or ""."""
+    if offset == (0.0, 0.0, 0.0):
+        return ""
+    end = add(position, rotate(orientation, offset))
+    if workspace.contains(end, tol=tol):
+        return ""
+    return f"The held object's end at {_fmt(end)} is outside the workspace box"
 
 
 def _joint_range_problem(q) -> str:

@@ -31,6 +31,10 @@ It is being built for the Human-Robot Collaboration course in the Digital Future
 
 PolyScope X support is not planned for the first version.
 
+## The app
+
+The packaged app is a DMG for macOS and an installer for Windows. Opened by itself, it reads the arm's config from `arm.toml` in its settings folder (`~/Library/Application Support/ur-robot-bridge/` on macOS, `%APPDATA%\ur-robot-bridge\` on Windows). An instructor puts it there on each lab laptop. Without one, the app runs the fake robot, so students can practise on their own laptops. Building it is described in [packaging/README.md](packaging/README.md).
+
 ## Development
 
 Needs Python 3.12 and [uv](https://docs.astral.sh/uv/).

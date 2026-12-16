@@ -140,6 +140,11 @@ class Bridge:
             self._start_warnings.append(text)
             self._event(text)
 
+    def add_start_note(self, text: str) -> None:
+        """Something people should know from the start, shown with the config warnings."""
+        self._start_warnings.append(text)
+        self._event(text)
+
     def shutdown(self) -> None:
         """Stop motion first, then the servo loop, then disconnect."""
         with self._lock:

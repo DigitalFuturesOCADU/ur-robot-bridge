@@ -234,7 +234,11 @@ Lessons from PrimusV3, where a Python server and separate browser windows had se
 
 ## 7. Config file
 
-TOML, one file per arm, readable and diffable. It doubles as the record of each arm's bridge settings. Students do not edit it (maintainer's decision), so the resting orientation and the box values stay out of student material. The window shows the box corners in centimetres for them. Example shape:
+TOML, one file per arm, readable and diffable. It doubles as the record of each arm's bridge settings. Students do not edit it (maintainer's decision), so the resting orientation and the box values stay out of student material. The window shows the box corners in centimetres for them.
+
+`--config` names the file. Without it, the bridge reads `arm.toml` from its settings folder (`~/Library/Application Support/ur-robot-bridge/` on macOS, `%APPDATA%\ur-robot-bridge\` on Windows), where an instructor puts it on each lab laptop. With no file there, it starts the fake robot with the example config bundled in the package, and the window says so. The packaged app is always opened this way, and also logs to `bridge.log` in that folder.
+
+Example shape:
 
 ```toml
 [robot]
@@ -302,11 +306,12 @@ allowed_origins = []      # extra web pages allowed to open a WebSocket
 
 ## 8. Builds
 
-- PyInstaller, one build per platform. macOS arm64 `.app` in a DMG. Windows x64 installer or zip.
-- macOS signing follows the PrimusV3 V5 `PACKAGING.md` flow. Developer ID with hardened runtime and network entitlements, notarize, staple, DMG, then a `.sha256` written after stapling.
-- Windows signing with the maintainer's certificate on the Windows machine.
+- `packaging/build.py`, PyInstaller one-folder builds, one per platform, built on that platform. macOS arm64 `.app` in a DMG. Windows x64 per-user installer and zip. `packaging/README.md` has the commands.
+- Built with uv's own Python, which runs on macOS 11 and later. The build refuses any binary that needs a macOS newer than 12, which a Homebrew Python does.
+- macOS signing follows the PrimusV3 V5 `PACKAGING.md` flow. Developer ID with hardened runtime and network entitlements, notarize, staple, DMG, then a `.sha256` written after stapling. Info.plist carries a local network usage string, since macOS asks before an app reaches the lab network.
+- Windows signing with Azure Artifact Signing on the Windows machine, as in PrimusV3.
 - Credentials stay in the keychain or environment variables on the build machines. Never in the repo.
-- A launch smoke test on every built app before publishing. It starts the app in `--no-window` mode against the fake driver, checks the HTTP status endpoint, and shuts it down.
+- A launch smoke test on every built app before publishing, on the signed app for a release. It opens the app through LaunchServices on macOS, once with `--no-window` and once with the window, always with `--fake` and the bundled example config. Each time it checks `/status` reports the fake robot and the window's page is served, then asks the app to quit.
 - Also installable with `pip install ur-robot-bridge` for people who want to run it from Python.
 
 ## 9. Milestones

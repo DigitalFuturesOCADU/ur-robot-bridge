@@ -3,6 +3,7 @@
     ur-robot-bridge --config config/arm-a.toml               # URSim or the arm, from [robot] target
     ur-robot-bridge --config config/arm-a.toml --fake        # in-memory fake robot
     ur-robot-bridge --config config/arm-a.toml --no-window   # no status window, Ctrl+C to quit
+    ur-robot-bridge                                          # the settings folder's arm.toml, else the fake robot
     ur-robot-bridge --status                                 # is a bridge running?
     ur-robot-bridge --stop                                   # stop the arm and quit a running bridge
 
@@ -19,9 +20,10 @@ import logging
 import signal
 import sys
 import threading
+from pathlib import Path
 from typing import Callable
 
-from . import __version__, instance
+from . import __version__, instance, paths
 from .bridge import Bridge
 from .config import ConfigError, PortsConfig, load_config
 from .driver.base import DriverError
@@ -52,11 +54,11 @@ def main(argv: list[str] | None = None) -> int:
         format="%(asctime)s %(levelname)s %(message)s",
         datefmt="%H:%M:%S",
     )
+    if paths.is_packaged():
+        _log_to_file()
 
     if args.status or args.stop:
         return _remote(args)
-    if not args.config:
-        parser.error("--config is required to start a bridge")
 
     window = not args.no_window
     try:
@@ -69,10 +71,31 @@ def main(argv: list[str] | None = None) -> int:
 # Starting
 
 
+def _config_choice(args) -> tuple[Path, bool, str | None]:
+    """Which config to load, whether to use the fake robot, and a note to show.
+
+    --config wins. Without it, the settings folder's arm.toml, which an
+    instructor puts on each lab laptop. Without that, the bundled example on
+    the fake robot, so the app opens on a student's own laptop too.
+    """
+    if args.config:
+        return Path(args.config), args.fake, None
+    user = paths.user_config_path()
+    if user.is_file():
+        return user, args.fake, None
+    note = (
+        f"No arm config at {user}, so this is the fake robot, using the example config. "
+        f"To drive an arm, an instructor puts the arm's config there as {paths.CONFIG_NAME}."
+    )
+    return paths.example_config_path(), True, note
+
+
 def _prepare(args) -> tuple[Bridge, str, object]:
     """Load the config, check no other bridge runs, and connect to the robot."""
+    config_path, fake, note = _config_choice(args)
+    log.info("Config: %s", config_path)
     try:
-        config = load_config(args.config)
+        config = load_config(config_path)
     except ConfigError as e:
         raise StartupError(f"Config error: {e}") from None
     for w in config.warnings:
@@ -80,7 +103,7 @@ def _prepare(args) -> tuple[Bridge, str, object]:
 
     _check_single_instance(config)
 
-    if args.fake:
+    if fake:
         driver = FakeDriver(pose=_middle_pose(config), tcp_offset=config.tool.tcp_offset)
         driver_name = "fake driver"
     else:
@@ -97,8 +120,11 @@ def _prepare(args) -> tuple[Bridge, str, object]:
         from .gripper import MODELS, FakeGripper, RobotiqGripper
 
         model = MODELS[config.gripper.model]
-        gripper = FakeGripper(model) if args.fake else RobotiqGripper(config.robot.address, model)
+        gripper = FakeGripper(model) if fake else RobotiqGripper(config.robot.address, model)
     bridge = Bridge(config, driver, gripper=gripper)
+    if note:
+        log.info("%s", note)
+        bridge.add_start_note(note)
     try:
         bridge.start()
     except (MotionRefused, DriverError) as e:
@@ -127,6 +153,21 @@ def _check_single_instance(config) -> None:
         raise StartupError(
             f"Port {' and '.join(busy)} is used by another program. Close it, or change [ports] in the config."
         )
+
+
+def _log_to_file() -> None:
+    """The packaged app has no terminal, so it also logs to the settings folder."""
+    from logging.handlers import RotatingFileHandler
+
+    folder = paths.settings_dir()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(folder / paths.LOG_NAME, maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+    except OSError as e:
+        log.warning("Cannot write a log in %s: %s", folder, e)
+        return
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    logging.getLogger().addHandler(handler)
 
 
 def _fail(message: str, window: bool) -> int:

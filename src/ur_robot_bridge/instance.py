@@ -78,7 +78,7 @@ def describe(status: dict[str, Any]) -> str:
     ]
     if status.get("position"):
         x, y, z = status["position"]
-        lines.append(f"Tool at x {round(x * 1000)} mm, y {round(y * 1000)} mm, z {round(z * 1000)} mm")
+        lines.append(f"Tool at x {x * 100:.1f} cm, y {y * 100:.1f} cm, z {z * 100:.1f} cm")
     t = status["targets"]
     lines.append(f"Targets: {t['accepted']} accepted, {t['clamped']} clamped, {t['rejected']} rejected")
     return "\n".join(lines)

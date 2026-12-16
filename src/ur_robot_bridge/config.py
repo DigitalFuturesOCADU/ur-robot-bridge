@@ -1,7 +1,9 @@
 """Load and validate the per-arm config file.
 
-Units are SI and robot-native: metres, radians, seconds. Poses and offsets are
-[x, y, z, rx, ry, rz] in the robot base frame, rotation as an axis-angle vector.
+The file is in centimetres, degrees and seconds, in the robot base frame,
+since people write it. Loading converts everything to metres and radians, so
+Config holds SI values like the rest of the code. Poses and offsets are
+[x, y, z, rx, ry, rz], rotation as an axis-angle vector.
 """
 
 from __future__ import annotations
@@ -12,28 +14,51 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import units
+
 Vec3 = tuple[float, float, float]
 Pose6 = tuple[float, float, float, float, float, float]
 
-# Course defaults. A config may tighten these freely. Looser values load, but
-# each one produces a warning that the status window shows.
+# Course defaults, in the config file's units: centimetres, degrees, seconds.
+# A config may tighten these freely. Looser values load, but each one produces
+# a warning that the status window shows.
 COURSE_DEFAULTS = {
-    "max_speed": 0.25,
-    "max_accel": 0.5,
-    "approach_speed": 0.05,
-    "max_step": 0.05,
+    "max_speed": 25.0,  # cm/s
+    "max_accel": 50.0,  # cm/s^2
+    "approach_speed": 5.0,  # cm/s
+    "max_step": 5.0,  # cm
     "watchdog_ms": 250,
-    "max_angular_speed": 0.3,
-    "max_angular_accel": 1.0,
-    "max_joint_speed": 0.5,
-    "max_joint_accel": 1.0,
-    "max_yaw": 1.5708,
-    "max_tilt": 0.5236,
+    "max_angular_speed": 17.0,  # deg/s
+    "max_angular_accel": 57.0,  # deg/s^2
+    "max_joint_speed": 28.0,  # deg/s
+    "max_joint_accel": 57.0,  # deg/s^2
+    "max_yaw": 90.0,  # deg
+    "max_tilt": 30.0,  # deg
 }
 
+# What each limit's file unit is worth in the code's units.
+LIMIT_SCALE = {
+    "max_speed": units.CM,
+    "max_accel": units.CM,
+    "approach_speed": units.CM,
+    "max_step": units.CM,
+    "watchdog_ms": 1.0,
+    "max_angular_speed": units.DEG,
+    "max_angular_accel": units.DEG,
+    "max_joint_speed": units.DEG,
+    "max_joint_accel": units.DEG,
+    "max_yaw": units.DEG,
+    "max_tilt": units.DEG,
+}
+_SI = {k: v * LIMIT_SCALE[k] for k, v in COURSE_DEFAULTS.items()}
+
+# The smallest box side that can be meant. A config still written in metres
+# reads as a box of a few centimetres, and is refused.
+MIN_BOX_SIDE_CM = 10.0
+
 # Where clips go when the config does not say.
-# Gripper caps. Low on purpose: fingers can pinch.
-GRIPPER_DEFAULTS = {"max_speed": 0.1, "max_force": 40.0}
+# Gripper caps, in the config file's units. Low on purpose: fingers can pinch.
+GRIPPER_DEFAULTS = {"max_speed": 10.0, "max_force": 40.0}  # cm/s, N
 
 DEFAULT_CLIPS_FOLDER = "~/Documents/ur-robot-bridge/clips"
 MAX_CLIP_SECONDS = 60.0
@@ -72,17 +97,18 @@ class LimitsConfig:
     table_z: float
     box_min: Vec3
     box_max: Vec3
-    max_speed: float = COURSE_DEFAULTS["max_speed"]
-    max_accel: float = COURSE_DEFAULTS["max_accel"]
-    approach_speed: float = COURSE_DEFAULTS["approach_speed"]
-    max_step: float = COURSE_DEFAULTS["max_step"]
-    watchdog_ms: int = COURSE_DEFAULTS["watchdog_ms"]
-    max_angular_speed: float = COURSE_DEFAULTS["max_angular_speed"]  # rad/s, tool orientation
-    max_angular_accel: float = COURSE_DEFAULTS["max_angular_accel"]  # rad/s^2
-    max_joint_speed: float = COURSE_DEFAULTS["max_joint_speed"]  # rad/s, each joint, clips only
-    max_joint_accel: float = COURSE_DEFAULTS["max_joint_accel"]  # rad/s^2, each joint, clips only
-    max_yaw: float = COURSE_DEFAULTS["max_yaw"]  # rad, turn either way from tool.orientation
-    max_tilt: float = COURSE_DEFAULTS["max_tilt"]  # rad, tilt about base x or y from tool.orientation
+    # Metres, radians and seconds here. The file gives them in cm and degrees.
+    max_speed: float = _SI["max_speed"]  # m/s
+    max_accel: float = _SI["max_accel"]  # m/s^2
+    approach_speed: float = _SI["approach_speed"]  # m/s
+    max_step: float = _SI["max_step"]  # m
+    watchdog_ms: int = int(_SI["watchdog_ms"])
+    max_angular_speed: float = _SI["max_angular_speed"]  # rad/s, tool orientation
+    max_angular_accel: float = _SI["max_angular_accel"]  # rad/s^2
+    max_joint_speed: float = _SI["max_joint_speed"]  # rad/s, each joint, clips only
+    max_joint_accel: float = _SI["max_joint_accel"]  # rad/s^2, each joint, clips only
+    max_yaw: float = _SI["max_yaw"]  # rad, turn either way from tool.orientation
+    max_tilt: float = _SI["max_tilt"]  # rad, tilt about base x or y from tool.orientation
 
     @property
     def watchdog_s(self) -> float:
@@ -132,7 +158,7 @@ class ClipsConfig:
 class GripperConfig:
     enabled: bool = False
     model: str = "2F-140"
-    max_speed: float = GRIPPER_DEFAULTS["max_speed"]  # m/s, finger closing speed
+    max_speed: float = GRIPPER_DEFAULTS["max_speed"] * units.CM  # m/s, finger closing speed
     max_force: float = GRIPPER_DEFAULTS["max_force"]  # N, grip force
 
 
@@ -176,22 +202,18 @@ def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> Config:
 
     robot = _robot(_table(data, "robot"))
     tool = _tool(_table(data, "tool"))
-    limits = _limits(_table(data, "limits"))
+    limits, warnings = _limits(_table(data, "limits"))
     filt = _filter(_table(data, "filter"))
     servo = _servo(_table(data, "servo"))
     ports = _ports(_table(data, "ports"))
     network = _network(_table(data, "network"))
     clips = _clips(_table(data, "clips"), robot.name, base_dir or Path.cwd())
-    gripper = _gripper(_table(data, "gripper"))
-
-    warnings = _looser_than_defaults(limits)
-    for k, default in GRIPPER_DEFAULTS.items():
-        if getattr(gripper, k) > default:
-            warnings.append(f"gripper.{k} is {getattr(gripper, k)}, looser than the course default of {default}.")
+    gripper, gripper_warnings = _gripper(_table(data, "gripper"))
+    warnings += gripper_warnings
     clearance = limits.box_min[2] - limits.table_z
     if clearance < TABLE_CLEARANCE_WARN:
         warnings.append(
-            f"The box floor is {clearance * 1000:.0f} mm above the table top. "
+            f"The box floor is {units.cm_text(clearance)} above the table top. "
             "Check that the gripper clears the table."
         )
     return Config(robot, tool, limits, filt, servo, ports, network, clips, gripper, tuple(warnings))
@@ -218,15 +240,29 @@ def _robot(t: dict[str, Any]) -> RobotConfig:
 def _tool(t: dict[str, Any]) -> ToolConfig:
     _no_unknown("tool", t, {"tcp_offset", "orientation"})
     offset = _vec(t, "tool", "tcp_offset", 6)
-    if math.dist(offset[:3], (0.0, 0.0, 0.0)) > 0.5:
-        raise ConfigError("tool.tcp_offset is more than 0.5 m from the flange. Check the units are metres.")
+    if math.dist(offset[:3], (0.0, 0.0, 0.0)) > 50.0:
+        raise ConfigError("tool.tcp_offset is more than 50 cm from the flange. Check the units are centimetres.")
+    if 0.0 < math.dist(offset[:3], (0.0, 0.0, 0.0)) < 1.0:
+        raise ConfigError(
+            "tool.tcp_offset is less than 1 cm from the flange. The config is in centimetres now; "
+            "a value in metres needs multiplying by 100."
+        )
+    if math.dist(offset[3:], (0.0, 0.0, 0.0)) > 360.0 + 1e-6:
+        raise ConfigError("tool.tcp_offset turns more than 360 degrees. Check the units are degrees.")
     orientation = _vec(t, "tool", "orientation", 3)
-    if math.dist(orientation, (0.0, 0.0, 0.0)) > 2 * math.pi + 1e-6:
-        raise ConfigError("tool.orientation is longer than 2 pi. Check the units are radians.")
-    return ToolConfig(offset, orientation)  # type: ignore[arg-type]
+    if math.dist(orientation, (0.0, 0.0, 0.0)) > 360.0 + 1e-6:
+        raise ConfigError("tool.orientation is longer than 360 degrees. Check the units are degrees.")
+    if 0.0 < math.dist(orientation, (0.0, 0.0, 0.0)) < 7.0:
+        raise ConfigError(
+            "tool.orientation is under 7 degrees. The config is in degrees now; a value in radians "
+            "needs converting, so pointing down is [180, 0, 0]."
+        )
+    tcp = (*(units.m(v) for v in offset[:3]), *(units.rad(v) for v in offset[3:]))
+    return ToolConfig(tcp, tuple(units.rad(v) for v in orientation))  # type: ignore[arg-type]
 
 
-def _limits(t: dict[str, Any]) -> LimitsConfig:
+def _limits(t: dict[str, Any]) -> tuple[LimitsConfig, list[str]]:
+    """Read the limits in centimetres and degrees, and return them in metres and radians."""
     fields = {"table_z", "box_min", "box_max", *COURSE_DEFAULTS}
     _no_unknown("limits", t, fields)
     for required in ("table_z", "box_min", "box_max"):
@@ -238,6 +274,11 @@ def _limits(t: dict[str, Any]) -> LimitsConfig:
     for axis, lo, hi in zip("xyz", box_min, box_max):
         if not lo < hi:
             raise ConfigError(f"limits.box_min.{axis} must be less than limits.box_max.{axis}")
+        if hi - lo < MIN_BOX_SIDE_CM:
+            raise ConfigError(
+                f"The box is only {hi - lo:g} cm along {axis}. The config is in centimetres now; "
+                "a box written in metres needs multiplying by 100."
+            )
     if box_min[2] <= table_z:
         raise ConfigError("limits.box_min z must be above limits.table_z")
 
@@ -247,8 +288,20 @@ def _limits(t: dict[str, Any]) -> LimitsConfig:
             raise ConfigError(f"limits.{k} must be greater than 0")
     if values["approach_speed"] > values["max_speed"]:
         raise ConfigError("limits.approach_speed must not exceed limits.max_speed")
-    values["watchdog_ms"] = int(values["watchdog_ms"])
-    return LimitsConfig(table_z, box_min, box_max, **values)  # type: ignore[arg-type]
+    warnings = [
+        f"limits.{k} is {values[k]:g}, looser than the course default of {default:g}."
+        for k, default in COURSE_DEFAULTS.items()
+        if values[k] > default
+    ]
+    si = {k: v * LIMIT_SCALE[k] for k, v in values.items()}
+    si["watchdog_ms"] = int(values["watchdog_ms"])
+    limits = LimitsConfig(
+        units.m(table_z),
+        tuple(units.m(v) for v in box_min),  # type: ignore[arg-type]
+        tuple(units.m(v) for v in box_max),  # type: ignore[arg-type]
+        **si,  # type: ignore[arg-type]
+    )
+    return limits, warnings
 
 
 def _filter(t: dict[str, Any]) -> FilterConfig:
@@ -316,7 +369,7 @@ def _clips(t: dict[str, Any], arm: str, base_dir: Path) -> ClipsConfig:
     return ClipsConfig(folder, max_seconds)
 
 
-def _gripper(t: dict[str, Any]) -> GripperConfig:
+def _gripper(t: dict[str, Any]) -> tuple[GripperConfig, list[str]]:
     from .gripper import MODELS
 
     _no_unknown("gripper", t, {"enabled", "model", *GRIPPER_DEFAULTS})
@@ -329,20 +382,17 @@ def _gripper(t: dict[str, Any]) -> GripperConfig:
     m = MODELS[model]
     speed = _num(t, "gripper", "max_speed", default=GRIPPER_DEFAULTS["max_speed"])
     force = _num(t, "gripper", "max_force", default=GRIPPER_DEFAULTS["max_force"])
-    if not m.min_speed <= speed <= m.max_speed:
-        raise ConfigError(f"gripper.max_speed must be between {m.min_speed} and {m.max_speed} m/s for the {model}")
+    lo, hi = units.cm(m.min_speed), units.cm(m.max_speed)
+    if not lo - 1e-9 <= speed <= hi + 1e-9:
+        raise ConfigError(f"gripper.max_speed must be between {lo:g} and {hi:g} cm/s for the {model}")
     if not m.min_force <= force <= m.max_force:
         raise ConfigError(f"gripper.max_force must be between {m.min_force:.0f} and {m.max_force:.0f} N for the {model}")
-    return GripperConfig(enabled, model, speed, force)
-
-
-def _looser_than_defaults(limits: LimitsConfig) -> list[str]:
-    out = []
-    for k, default in COURSE_DEFAULTS.items():
-        value = getattr(limits, k)
-        if value > default:
-            out.append(f"limits.{k} is {value}, looser than the course default of {default}.")
-    return out
+    warnings = [
+        f"gripper.{k} is {v:g}, looser than the course default of {GRIPPER_DEFAULTS[k]:g}."
+        for k, v in (("max_speed", speed), ("max_force", force))
+        if v > GRIPPER_DEFAULTS[k]
+    ]
+    return GripperConfig(enabled, model, units.m(speed), force), warnings
 
 
 # Field helpers

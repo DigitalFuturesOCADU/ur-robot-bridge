@@ -199,8 +199,9 @@ def test_target_pushed_past_a_face_slides_along_it_without_stopping():
     nxt, i = 0.0, 0
     while clock.t < 15:
         if clock.t >= nxt:  # sweeps out past +x, then slides along that face
-            n = (min(1.3, 0.5 + i * 0.004), 0.3 + 0.4 * max(0.0, min(1.0, (i - 200) / 400)), 0.8)
-            bridge.handle(Message("/target", n))
+            # x in cm runs out to 64, past the +x face at 40, then y slides from -75 to -55
+            target = (min(64.0, i * 0.32), -75 + 20 * max(0.0, min(1.0, (i - 200) / 400)), 55)
+            bridge.handle(Message("/target", target))
             i += 1
             nxt += 1 / 60
         bridge.tick()
@@ -219,7 +220,7 @@ def _turn_to(angles_deg, seconds=8.0):
     nxt = 0.0
     while clock.t < seconds:
         if clock.t >= nxt:
-            bridge.handle(Message("/target", (0.5, 0.5, 0.5, *angles_deg)))
+            bridge.handle(Message("/target", (0, -65, 40, *angles_deg)))
             nxt += 1 / 30
         bridge.tick()
         clock.t += dt

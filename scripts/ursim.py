@@ -199,7 +199,8 @@ def home(_args: argparse.Namespace) -> None:
         time.sleep(0.5)
     if not dashboard("safetystatus").endswith("NORMAL"):
         sys.exit(f"The move ended in a stop: {dashboard('safetystatus')}. See the pendant.")
-    print(f"Moved to {pose}")
+    x, y, z = (v * 100 for v in HOME[:3])
+    print(f"Moved to x {x:.1f} y {y:.1f} z {z:.1f} cm, tool pointing down")
 
 
 def unstop(_args: argparse.Namespace) -> None:

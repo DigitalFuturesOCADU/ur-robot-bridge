@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import NoReturn
 
-from . import kinematics
+from . import kinematics, units
 from .config import Config, GripperConfig, LimitsConfig
 from .driver.base import DriverError, Joints6, RobotDriver
 from .gripper import GripperDevice, GripperMove
@@ -36,16 +36,6 @@ class Workspace:
     def __init__(self, box_min: Vec3, box_max: Vec3) -> None:
         self.min = tuple(box_min)
         self.max = tuple(box_max)
-
-    def from_normalized(self, n: Vec3) -> Vec3:
-        """Convert 0 to 1 values on each axis into metres. Does not clamp.
-
-        This is the one place where normalized message values become metres.
-        """
-        return tuple(lo + v * (hi - lo) for v, lo, hi in zip(n, self.min, self.max))  # type: ignore[return-value]
-
-    def to_normalized(self, p: Vec3) -> Vec3:
-        return tuple((v - lo) / (hi - lo) for v, lo, hi in zip(p, self.min, self.max))  # type: ignore[return-value]
 
     def clamp(self, p: Vec3) -> tuple[Vec3, bool]:
         out = tuple(min(max(v, lo), hi) for v, lo, hi in zip(p, self.min, self.max))
@@ -98,7 +88,7 @@ class Limiter:
                 Verdict.REJECT,
                 clamped_point,
                 clamped,
-                f"Jump of {step * 1000:.0f} mm is over the {max_step * 1000:.0f} mm step limit",
+                f"Jump of {units.cm_text(step)} is over the {units.cm_text(max_step)} step limit",
             )
         return TargetCheck(Verdict.FOLLOW, clamped_point, clamped)
 
@@ -430,7 +420,7 @@ class MotionGate:
         turn = angle_between(quat_from_rotvec(tuple(model[3:])), quat_from_rotvec(tuple(pose[3:])))  # type: ignore[arg-type]
         if error > kinematics.KINEMATICS_TOLERANCE or turn > 2 * kinematics.KINEMATICS_TOLERANCE:
             self._refuse(
-                f"The bridge's UR10e model puts the tool {error * 1000:.0f} mm from where the robot reports it. "
+                f"The bridge's UR10e model puts the tool {units.cm_text(error)} from where the robot reports it. "
                 "Clips need a UR10e with the TCP set as in the config"
             )
         if not self.workspace.contains(tuple(pose[:3]), tol=1e-3):  # type: ignore[arg-type]
@@ -500,11 +490,11 @@ class MotionGate:
         limits = self._cfg.limits
         step = dist(position, self._prev)
         if step > limits.max_speed * self.dt * (1 + 1e-6) + 1e-9:
-            self._refuse(f"Setpoint step of {step * 1000:.2f} mm is over the speed cap")
+            self._refuse(f"Setpoint step of {units.cm_text(step, 3)} is over the speed cap")
         velocity = scale(sub(position, self._prev), 1.0 / self.dt)
         accel = norm(sub(velocity, self._prev_vel)) / self.dt
         if accel > limits.max_accel * (1 + 1e-6) + 1e-6:
-            self._refuse(f"Setpoint acceleration of {accel:.2f} m/s^2 is over the cap")
+            self._refuse(f"Setpoint acceleration of {units.cm(accel):.1f} cm/s^2 is over the cap")
         if len(orientation) != 4 or not is_finite(orientation):
             self._refuse("Setpoint orientation is not a quaternion")
         turn = angle_between(self._prev_q, orientation)
@@ -513,7 +503,7 @@ class MotionGate:
         w = angular_velocity(self._prev_q, orientation, self.dt)
         ang_accel = norm(sub(w, self._prev_w)) / self.dt
         if ang_accel > limits.max_angular_accel * (1 + 1e-6) + 1e-6:
-            self._refuse(f"Setpoint angular acceleration of {ang_accel:.2f} rad/s^2 is over the cap")
+            self._refuse(f"Setpoint angular acceleration of {units.deg(ang_accel):.0f} degrees/s^2 is over the cap")
 
         pose = (*position, *rotvec_from_quat(orientation))
         try:
@@ -582,7 +572,11 @@ class MotionGate:
 
 
 def _fmt(values: tuple[float, ...]) -> str:
-    return "[" + ", ".join(f"{v:.4f}" for v in values) + "]"
+    """A point in cm, or a pose in cm and degrees, for messages people read."""
+    text = units.cm_text(values[:3], 2)
+    if len(values) == 6:
+        text += " turned [" + ", ".join(f"{units.deg(v):.1f}" for v in values[3:]) + "] degrees"
+    return text
 
 
 class GripperGate:

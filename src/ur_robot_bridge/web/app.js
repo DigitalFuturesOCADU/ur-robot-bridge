@@ -63,7 +63,7 @@ function renderGripper(s) {
   if (!g) return;
   setText("gripper-model", g.model);
   setText("gripper-text", g.text);
-  setText("grip-speed", `${Math.round(g.max_speed * 1000)} mm/s`);
+  setText("grip-speed", `${Math.round(g.max_speed * 100)} cm/s`);
   setText("grip-force", `${Math.round(g.max_force)} N`);
   const ready = g.found && g.active && !g.fault;
   $("grip-fill").style.width = `${g.found ? g.closed * 100 : 0}%`;
@@ -179,8 +179,13 @@ function showFilter(minCutoff, beta, dCutoff) {
   $("filter-toml").textContent = `[filter]\nmin_cutoff = ${round(minCutoff, 3)}\nbeta = ${round(beta, 3)}\nd_cutoff = ${d}`;
 }
 
-function mm(v) {
-  return `${Math.round(v * 1000) || 0} mm`;
+// /status is in metres and radians. The window shows centimetres and degrees.
+function cm(v) {
+  return `${(Math.round(v * 1000) / 10 || 0).toFixed(1)} cm`;
+}
+
+function cmList(p) {
+  return p.map((v) => (Math.round(v * 1000) / 10 || 0).toFixed(1)).join(", ");
 }
 
 function setText(id, text) {
@@ -269,20 +274,19 @@ function angleText(a) {
 
 function renderPosition(s) {
   View3D.update(s);
-  if (!s.position || !s.normalized) {
+  if (!s.position) {
     setText("position", "Tool position not available");
-    setText("normalized", "");
   } else {
     const [x, y, z] = s.position;
-    const [nx, ny, nz] = s.normalized;
-    setText("position", `Tool   x ${mm(x)}  y ${mm(y)}  z ${mm(z)}${angleText(s.angles)}`);
-    setText("normalized", `normalized ${nx.toFixed(2)}, ${ny.toFixed(2)}, ${nz.toFixed(2)}`);
+    setText("position", `Tool   x ${cm(x)}  y ${cm(y)}  z ${cm(z)}${angleText(s.angles)}`);
   }
+  const w = s.workspace;
+  setText("box-readout", `Box from [${cmList(w.min)}] to [${cmList(w.max)}] cm. Send /target x y z in cm.`);
   const t = s.target;
   let text = "Target -";
   if (t && t.age < 5) {
     const p = t.accepted || t.requested;
-    text = `Target x ${mm(p[0])}  y ${mm(p[1])}  z ${mm(p[2])}${angleText(t.angles)}`;
+    text = `Target x ${cm(p[0])}  y ${cm(p[1])}  z ${cm(p[2])}${angleText(t.angles)}`;
     const anglesHeld = t.angles_requested.some((a, i) => Math.abs(a - t.angles[i]) > 1e-4);
     if (!t.accepted) text += "  rejected";
     else if (Math.hypot(t.requested[0] - p[0], t.requested[1] - p[1], t.requested[2] - p[2]) > 0.001 || anglesHeld) text += "  clamped";

@@ -26,14 +26,6 @@ BOX = Workspace((-0.4, -0.9, 0.15), (0.4, -0.4, 0.8))
 # Workspace
 
 
-def test_normalized_conversion_round_trip():
-    assert BOX.from_normalized((0, 0, 0)) == pytest.approx((-0.4, -0.9, 0.15))
-    assert BOX.from_normalized((1, 1, 1)) == pytest.approx((0.4, -0.4, 0.8))
-    assert BOX.from_normalized((0.5, 0.5, 0.5)) == pytest.approx((0.0, -0.65, 0.475))
-    p = (0.1, -0.7, 0.3)
-    assert BOX.from_normalized(BOX.to_normalized(p)) == pytest.approx(p)
-
-
 def test_clamp_reports_clamping():
     assert BOX.clamp((0.0, -0.65, 0.4)) == ((0.0, -0.65, 0.4), False)
     p, clamped = BOX.clamp((1.0, -0.2, 0.0))

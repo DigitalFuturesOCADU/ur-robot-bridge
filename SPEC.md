@@ -32,7 +32,8 @@ Modules, roughly:
 | `messages.py` | Parse, validate, and encode messages |
 | `servers.py` | OSC server and client, HTTP and WebSocket server, state publishing |
 | `bridge.py` | Ties driver, motion gate, and modes together. Servo loop thread |
-| `limits.py` | Workspace box, speed and acceleration caps, step limit, normalized-to-metres conversion |
+| `limits.py` | Workspace box, speed and acceleration caps, step limit, the motion and gripper gates |
+| `units.py` | Centimetres and degrees for people, metres and radians for the code |
 | `rotation.py` | Axis-angle and quaternion helpers for turning the tool |
 | `kinematics.py` | UR10e forward kinematics, so joint setpoints can be checked against the box |
 | `clips.py` | Clip files, clip checks, and playback planning |
@@ -64,25 +65,25 @@ The driver is kept separate because it is good structure and makes the fake driv
 
 ## 4. Limits, filter, watchdog
 
-All values live in the config file. Defaults should be conservative. Proposed starting points, to tune on the real arm:
+All values live in the config file, in centimetres and degrees. Defaults should be conservative. Proposed starting points, to tune on the real arm:
 
 | Setting | Default | Notes |
 |---|---|---|
-| Workspace box | set per arm | Base frame, metres, min and max for x, y, z of the TCP |
-| Table height | 0.052 m | Top of the work surface in the base frame. The box floor must sit above it |
+| Workspace box | set per arm | Base frame, centimetres, min and max for x, y, z of the TCP |
+| Table height | 5.2 cm | Top of the work surface in the base frame. The box floor must sit above it |
 | TCP offset | set per arm | Must match the active TCP on the pendant |
-| Max TCP speed | 0.25 m/s | Below the 250 mm/s often used as a collaborative reference |
-| Max TCP acceleration | 0.5 m/s² | |
-| Approach speed | 0.05 m/s | Slow move to the first target, or to a far one after a stop |
-| Max step per message | 0.05 m | Larger jumps while following are rejected, not clamped |
+| Max TCP speed | 25 cm/s | Matches the 250 mm/s often used as a collaborative reference |
+| Max TCP acceleration | 50 cm/s² | |
+| Approach speed | 5 cm/s | Slow move to the first target, or to a far one after a stop |
+| Max step per message | 5 cm | Larger jumps while following are rejected, not clamped |
 | Orientation | set per arm | The tool's resting orientation. `/target` can turn and tilt the tool from it. Without angles the tool returns to it along the shortest path |
-| Max yaw | 90° (1.5708 rad) | How far `/target` may turn the tool around the vertical, either way |
-| Max tilt | 30° (0.5236 rad) | How far `/target` may tilt the tool about the base x or y axis, either way |
-| Max angular speed | 0.3 rad/s | Cap on how fast the tool turns. Half a turn takes about 11 s |
-| Max angular acceleration | 1.0 rad/s² | |
+| Max yaw | 90° | How far `/target` may turn the tool around the vertical, either way |
+| Max tilt | 30° | How far `/target` may tilt the tool about the base x or y axis, either way |
+| Max angular speed | 17°/s | Cap on how fast the tool turns. Half a turn takes about 11 s |
+| Max angular acceleration | 57°/s² | |
 | Watchdog timeout | 250 ms | No accepted target for this long means stop |
-| Max joint speed | 0.5 rad/s | Each joint, for clips and poses |
-| Max joint acceleration | 1.0 rad/s² | Each joint, for clips and poses |
+| Max joint speed | 28°/s | Each joint, for clips and poses |
+| Max joint acceleration | 57°/s² | Each joint, for clips and poses |
 | Filter | One Euro, tuned in UI | |
 
 Targets outside the box are clamped to it, and the window shows that clamping happened. Angles past the yaw or tilt limit are held to it and counted as clamped too.
@@ -113,13 +114,45 @@ A clip is joint positions sampled at 125 Hz while the arm moved, plus the TCP po
 - **Getting to the start.** Playback waits for the arm to be still, then moves to the clip's first joint positions at the approach share of the joint speed cap, with the tool at no more than the approach speed. If that move would leave the box, the clip is refused.
 - **Who has the arm.** One mode moves the arm at a time. `/clip/play` while following ends following without a stop. Targets are ignored while a clip plays. When the clip ends, the next target starts following with the usual first-target rule. `/clip/stop` stops and holds without latching. `/stop` latches as always.
 
+### 4b. Looking (planned)
+
+Not built yet. The arm behaves like a desk lamp. A sender gives a point to look at, and the whole arm turns and reaches so that a chosen tool axis points at it from a set distance. The sender does not say where the tool goes. The bridge works that out.
+
+- **Tool frame.** The origin is the gripper tip, the TCP at the centre of the fingertip pads. Its x, y and z axes are the TCP frame's, with z straight out of the fingers. Which way x and y face depends on how the gripper is mounted on the flange **(to check on the arm)**. The 3D view draws all three, red, green and blue, so students pick the axis that lines up with their object without knowing the frame.
+- **Look axis.** One of +x, -x, +y, -y, +z, -z, default +z. It describes the object in the gripper, so it is a setting, not part of each motion message. The window has a picker, and senders use `/look/axis`. It resets to the config default when the bridge starts.
+- **Where the tool goes.** On the line from the arm's shoulder (above the base, at the height of joint 2) to the look point, `distance` short of the look point. Distances are measured from the gripper tip. The arm reaches toward what it looks at. When the look point moves around the table the base swings to follow, when it moves away the arm stretches, and when it moves closer the arm pulls back. The tool is held to the box like any target. If the look point is out of reach, the tool stops at the box and still points at it, and that counts as clamped.
+- **Which way the tool turns.** The tool turns with the base, as a lamp's head does. Its resting orientation is the configured one, turned around the vertical by how far the look point is around the base from the box centre. From there it takes the smallest turn that points the look axis at the look point. So the gripper keeps the same relation to the arm as it swings, the same message always gives the same pose, and wrist 3 does not wind up. An optional roll, in degrees, turns the tool around the look axis.
+- **Limits.** The look point moves through the same filter, step limit, speed and acceleration caps as `/target`, applied to the tool position the bridge works out. How far the tool may turn from its resting orientation is held to `limits.max_look_turn`, 90° as set by the maintainer, so the arm can point sideways at people, and an aim past it is pulled to the limit and counted as clamped. Roll is held to `limits.max_yaw`.
+- **Object length.** How far the held object reaches past the gripper tip along the look axis, in centimetres, default 0, set with the look axis. With a length set, the gate checks the object's end as well as the gripper tip against the box, in every mode: follow, looking, and clips. The box is convex, so both ends inside means the whole object is inside. A long object shrinks the reachable box in the direction it points.
+- **Joint check first.** Large turns are where UR arms reach wrist singularities and joint limits, and fault. Before looking is built, the gate also checks follow-mode setpoints in joint space with the bridge's UR10e model, as it does for clips, and slows or refuses a step that needs a joint to move too fast. This protects `/target` angles too.
+- **Look point.** In centimetres in the robot base frame, like `/target`, and allowed outside the box so the arm can look at a person beyond the table. Only the tool and the object are held to the box.
+
+Planned messages, stateless like `/target`:
+
+| Address | Args | Meaning |
+|---|---|---|
+| `/look` | lx ly lz (look point, cm), distance (cm from the gripper tip), optional roll (degrees) | Reach toward the look point and point the look axis at it |
+| `/look/axis` | axis (`+x` to `-z`), optional object length (cm) | Set the look axis and object length until changed |
+
+Two variants could follow if students need them. `/aim x y z lx ly lz` would fix the tool's position and only turn it. `/orbit` would place the tool on a sphere around the look point by azimuth and elevation.
+
+### 4c. Centimetres and degrees for people
+
+Chosen by the maintainer. Everything people see or write uses centimetres and degrees. The code stays in metres and radians, matching `ur_rtde`, and converts once at each boundary.
+
+- **Messages.** `/target x y z` is in centimetres in the robot base frame, the same coordinates the pendant shows, so `/target 0 -65 40` is 65 cm out from the base and 40 cm up. It replaces 0 to 1 in the box. Targets outside the box are clamped as now. `/state` reports the tool in the same centimetres. Look points, look distances and object lengths are centimetres too. Angles stay in degrees.
+- **The window** shows centimetres, including the box's corners, so students can see the numbers to send.
+- **The config file** is in centimetres, centimetres per second and degrees: `box_min = [-40, -90, 15]`, `max_speed = 25`, `max_yaw = 90`. A config written in metres would put the box within a few centimetres of the base, so loading refuses one whose box is smaller than 10 cm on any side, and says the units changed.
+- **Inside.** Clip files and `/status` JSON stay in metres and radians. They are files and data for the bridge, not for people to type. `units.py` holds the conversions, used by message parsing, config loading and status text.
+- **Rounded defaults.** The angular defaults were 0.3 rad/s, 1 rad/s² and 0.5 rad/s for joints. In degrees they round down to 17°/s, 57°/s² and 28°/s, slightly tighter than before.
+
 ## 5. Messages
 
 Draft. Names and ranges are placeholders. OSC and WebSocket carry the same messages. WebSocket uses JSON with an `address` field and an `args` array.
 
 | Direction | Address | Args | Meaning |
 |---|---|---|---|
-| In | `/target` | x y z (0 to 1), then optionally yaw, or yaw tilt_x tilt_y, in degrees | Tool position inside the workspace box, and its angle. Without angles the tool keeps the configured orientation |
+| In | `/target` | x y z in cm in the robot base frame, then optionally yaw, or yaw tilt_x tilt_y, in degrees | Tool position, clamped to the workspace box, and its angle. Without angles the tool keeps the configured orientation |
 | In | `/gripper` | amount (0 open, 1 closed), optional speed and force (each 0 to 1 of the configured caps, default 1) | Move the gripper fingers |
 | In | `/gripper/open`, `/gripper/close` | optional speed and force (0 to 1) | Open or close fully |
 | In | `/pose` | name | Move slowly to a saved pose |
@@ -127,7 +160,7 @@ Draft. Names and ranges are placeholders. OSC and WebSocket carry the same messa
 | In | `/clip/stop` | | Stop and hold |
 | In | `/stop` | | Stop all motion and latch |
 | In | `/resume` | | Clear a latched stop |
-| Out | `/state` | x y z (0 to 1), mode, busy, yaw, tilt_x, tilt_y (degrees) | Current tool position, status and angle |
+| Out | `/state` | x y z (cm, base frame), mode, busy, yaw, tilt_x, tilt_y (degrees) | Current tool position, status and angle |
 | Out | `/gripper/state` | amount (0 open, 1 closed), holding, moving, ready (each 0 or 1) | Gripper fingers. Sent with `/state` when a gripper answers |
 | Out | `/touch` | kind, force (N) | push, tap, or lean |
 | Out | `/status` | text | Connection, protective stop, errors |
@@ -147,7 +180,7 @@ Any web page open in the student's browser can try to reach localhost. WebSocket
 
 The arms carry a Robotiq 2F-140. The bridge drives it through the Robotiq Grippers URCap on the robot, which takes short text commands on port 63352. A thread of its own talks to the URCap and reads the gripper's state about 20 times a second, so a slow reply never holds up the servo loop. Only the latest command waits to be sent.
 
-- **Caps.** `[gripper] max_speed` and `max_force` cap finger speed (m/s) and grip force (N). Messages ask for speed and force as 0 to 1, from the gripper's lowest setting up to the cap. Every move passes `GripperGate` in `limits.py`.
+- **Caps.** `[gripper] max_speed` and `max_force` cap finger speed (cm/s) and grip force (N). Messages ask for speed and force as 0 to 1, from the gripper's lowest setting up to the cap. Every move passes `GripperGate` in `limits.py`.
 - **Stopping.** Any arm stop (`/stop`, the Stop button, a protective stop, a lost connection, the bridge quitting) stops a finger move where it is. A grip on an object is kept, so an arm stop does not release a held object. Opening is always a separate action.
 - **While stopped.** Gripper messages from senders are ignored until `/resume`, like targets. The window's gripper buttons still work, so the person at the laptop can release a grip with the arm stopped.
 - **Activation.** A Robotiq gripper must be activated after power-up, which opens and closes the fingers fully once. The bridge never activates it on its own. The window's Activate button or the pendant does.
@@ -183,24 +216,24 @@ sim_host = "127.0.0.1"    # URSim
 target = "sim"            # "sim" or "robot"
 
 [tool]
-tcp_offset = [0.0, 0.0, 0.194, 0.0, 0.0, 0.0]   # must match the pendant's active TCP
-orientation = [3.1416, 0.0, 0.0]               # fixed TCP orientation, axis-angle, tool pointing down
+tcp_offset = [0.0, 0.0, 19.4, 0.0, 0.0, 0.0]   # cm and degrees, must match the pendant's active TCP
+orientation = [180.0, 0.0, 0.0]                # resting orientation, axis-angle in degrees, tool pointing down
 
 [limits]
-table_z = 0.052           # work surface top in the base frame
-box_min = [-0.4, -0.9, 0.15]
-box_max = [0.4, -0.4, 0.65]
-max_speed = 0.25
-max_accel = 0.5
-approach_speed = 0.05
-max_step = 0.05
+table_z = 5.2             # cm, work surface top in the base frame
+box_min = [-40.0, -90.0, 15.0]
+box_max = [40.0, -40.0, 65.0]
+max_speed = 25.0          # cm/s
+max_accel = 50.0          # cm/s^2
+approach_speed = 5.0      # cm/s
+max_step = 5.0            # cm
 watchdog_ms = 250
-max_angular_speed = 0.3
-max_angular_accel = 1.0
-max_joint_speed = 0.5
-max_joint_accel = 1.0
-max_yaw = 1.5708          # rad, 90 degrees
-max_tilt = 0.5236         # rad, 30 degrees
+max_angular_speed = 17.0  # degrees/s
+max_angular_accel = 57.0  # degrees/s^2
+max_joint_speed = 28.0    # degrees/s
+max_joint_accel = 57.0    # degrees/s^2
+max_yaw = 90.0            # degrees
+max_tilt = 30.0           # degrees
 
 [filter]
 min_cutoff = 1.0
@@ -224,7 +257,7 @@ max_seconds = 60
 [gripper]
 enabled = true
 model = "2F-140"
-max_speed = 0.1           # m/s, finger speed cap
+max_speed = 10.0          # cm/s, finger speed cap
 max_force = 40.0          # N, grip force cap
 
 [network]
@@ -259,7 +292,9 @@ allowed_origins = []      # extra web pages allowed to open a WebSocket
 - ~~Does URSim run reliably on Apple Silicon?~~ Yes. URSim 5.26 runs under amd64 emulation in Docker Desktop and takes about a minute to start. See `scripts/ursim.py`.
 - ~~servoL streaming or robot-side script?~~ `servoL` through `ur_rtde`, with its robot-side watchdog. See section 3.
 - The robot's own tool acceleration briefly exceeded the 0.5 m/s² setpoint cap in URSim, peaking at 0.6 m/s² for under 0.15 s, once when the approach handed over to following and once when the sender stopped. Every setpoint was within the cap, so this comes from `servoL`'s tracking. Check on the arm whether it matters.
-- One fixed tool orientation, or allow orientation targets later.
+- ~~One fixed tool orientation, or allow orientation targets later.~~ `/target` takes yaw and tilt in degrees. Looking is planned in section 4b.
+- ~~Looking: how far may the tool turn from its resting orientation?~~ 90°, set by the maintainer, so the arm can point sideways at people. A new limit for looking. The `/target` tilt limit stays 30°.
+- ~~Looking: metres or centimetres?~~ Centimetres, and everything people see or write moves to centimetres. See section 4c.
 - Licence (MIT would match `ur_rtde`).
 - ~~Is every corner of the example box reachable with the tool pointing down?~~ Not with the top at 0.8. URSim's inverse kinematics found no solution at y = -0.9 above z = 0.695 at the side corners. The top is now 0.65, which keeps the full table area and leaves about 45 mm of margin below that limit.
 - Wrist 3 can wind toward its joint limit. Starting the bridge with the tool turned half a turn from the config orientation makes it turn half a turn, and repeated runs in URSim wound wrist 3 to 360° and a protective stop (C150A0). Start each session with wrist 3 near 0°. A start-up check could warn about this.

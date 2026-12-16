@@ -14,3 +14,5 @@ Moves the arm's tool to follow the mouse, inside the workspace box.
 Move the mouse off the canvas and the targets stop. After 250 ms the bridge pauses the arm, and it carries on when targets come back. A target far from the tool starts a slow approach. Space or the Stop button stops and latches. R or Resume clears it.
 
 The canvas is the box seen from above, with screen right as +x and screen up as +y in the robot base frame. Check that this matches the room before using it on an arm.
+
+Positions are in centimetres in the robot's own coordinates. Set `BOX_MIN` and `BOX_MAX` at the top of the sketch to your arm's box, which the bridge window shows under the 3D view.

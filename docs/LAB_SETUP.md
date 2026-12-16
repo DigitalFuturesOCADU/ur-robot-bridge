@@ -56,11 +56,11 @@ Take a photo of each item.
 - Wrist 3 starting angle. Start each session with wrist 3 near 0°, so turning the tool to the config orientation cannot reach the joint limit.
 - Force thresholds for push, tap, and lean.
 - Freedrive from `ur_rtde`. Set the payload for the Robotiq gripper on the pendant first, or the arm can sag or drift when freedrive starts.
-- The bridge's UR10e model against the arm's calibrated kinematics. The bridge refuses clips if they differ by more than 10 mm at the TCP; expect a few millimetres.
+- The bridge's UR10e model against the arm's calibrated kinematics. The bridge refuses clips if they differ by more than 1 cm at the TCP; expect a few millimetres.
 - Clip playback on the arm at the joint speed and acceleration caps.
 - Clamping risk where the arms sit close to walls or furniture, as part of the risk assessment.
 - Tool tilt near the box corners. With 30° of tilt the wrist sits further out, so check the corners for joint limits and for clearance from the stand.
 - The gripper through the URCap socket: Activate from the window, Open, Close, and the Close to slider.
-- The gripper's speed and force at the configured caps (100 mm/s, 40 N). The bridge maps them linearly onto Robotiq's registers, which may not match the 2F-140 exactly.
+- The gripper's speed and force at the configured caps (10 cm/s, 40 N). The bridge maps them linearly onto Robotiq's registers, which may not match the 2F-140 exactly.
 - The hold on stop. Close slowly, press Stop partway, and check the fingers stop. Then close on a soft object, press Stop, and check the grip stays.
 - Pinch points between the 2F-140 fingers, as part of the risk assessment.

@@ -87,7 +87,7 @@ def test_websocket_target_moves_the_arm_and_state_comes_back():
     async def go():
         async with Running() as r, aiohttp.ClientSession() as session:
             async with session.ws_connect(r.ws_url) as ws:
-                sender = asyncio.create_task(send_targets(ws, (0.55, 0.5, 0.5), 1.5))
+                sender = asyncio.create_task(send_targets(ws, (4.0, -65.0, 40.0), 1.5))
                 got_state = None
                 while not sender.done():
                     msg = json.loads((await ws.receive(timeout=2)).data)
@@ -95,7 +95,7 @@ def test_websocket_target_moves_the_arm_and_state_comes_back():
                         got_state = msg["args"]
                 await sender
             assert got_state is not None
-            assert got_state[0] == pytest.approx(0.55, abs=0.01)
+            assert got_state[0] == pytest.approx(4.0, abs=0.5)  # cm
             assert got_state[3] == "follow"
             assert len(r.driver.setpoints) > 0
 
@@ -122,12 +122,12 @@ def test_websocket_stop_latches():
     async def go():
         async with Running() as r, aiohttp.ClientSession() as session:
             async with session.ws_connect(r.ws_url) as ws:
-                await send_targets(ws, (0.5, 0.5, 0.5), 0.3)
+                await send_targets(ws, (0.0, -65.0, 40.0), 0.3)
                 await ws.send_str(json.dumps({"address": "/stop"}))
                 await asyncio.sleep(0.1)
                 assert r.bridge.gate.latched
                 n = len(r.driver.setpoints)
-                await send_targets(ws, (0.5, 0.5, 0.5), 0.3)
+                await send_targets(ws, (0.0, -65.0, 40.0), 0.3)
                 assert len(r.driver.setpoints) == n
 
     asyncio.run(go())
@@ -177,13 +177,13 @@ def test_osc_target_moves_the_arm_and_state_comes_back():
             try:
                 client = SimpleUDPClient("127.0.0.1", r.config.ports.osc_in)
                 for _ in range(90):
-                    client.send_message("/target", [0.45, 0.5, 0.5])
+                    client.send_message("/target", [-4.0, -65.0, 40.0])
                     await asyncio.sleep(1 / 60)
             finally:
                 transport.close()
             assert len(r.driver.setpoints) > 0
             assert received
-            assert received[-1][0] == pytest.approx(0.45, abs=0.01)
+            assert received[-1][0] == pytest.approx(-4.0, abs=0.5)  # cm
 
     asyncio.run(go())
 

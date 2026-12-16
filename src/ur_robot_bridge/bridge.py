@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .clips import ClipError, ClipStore, check_name
-from . import kinematics
+from . import kinematics, units
 from .config import Config
 from .driver.base import RobotDriver
 from .limits import GripperGate, MotionGate, MotionRefused
@@ -111,11 +111,10 @@ class Bridge:
 
         with self._lock:
             match cmd:
-                case Target(normalized, angles):
+                case Target(point, angles):
                     if self.player.active or self._freedrive_recording():
                         self.follow.stats.ignored += 1  # another mode has the arm
                         return None
-                    point = self.follow.workspace.from_normalized(normalized)
                     self.follow.on_target(point, self._clock(), angles)
                     return None
                 case Stop():
@@ -310,7 +309,7 @@ class Bridge:
             move = self.gripper.move(closed, speed, force)
         except MotionRefused as e:
             return status_message(f"Error: {e}")
-        return status_message(f"Gripper to {move.closed:.2f} at {move.speed * 1000:.0f} mm/s, {move.force:.0f} N")
+        return status_message(f"Gripper to {move.closed:.2f} at {units.cm(move.speed):.0f} cm/s, {move.force:.0f} N")
 
     def gripper_state_message(self) -> Message | None:
         if self.gripper is None:
@@ -333,7 +332,6 @@ class Bridge:
         with self._lock:
             robot = self._driver.state()
             position = None
-            normalized = None
             pose = None
             arm = None
             angles = None
@@ -342,7 +340,6 @@ class Bridge:
                 try:
                     pose = self.gate.actual_pose()
                     position = tuple(pose[:3])
-                    normalized = self.follow.workspace.to_normalized(position)
                     base = quat_from_rotvec(self.config.tool.orientation)
                     here = quat_from_rotvec(tuple(pose[3:]))
                     angles = [round(v, 4) for v in tool_angles(base, here)]
@@ -379,7 +376,6 @@ class Bridge:
                 "arm": arm,
                 "gripper": self._gripper_info(),
                 "target": self._target_info(),
-                "normalized": normalized,
                 "latched": self.gate.latched,
                 "latch_reason": self.gate.latch_reason,
                 "stop_count": self.gate.stop_count,
@@ -471,9 +467,9 @@ class Bridge:
 
     def state_message(self, snap: dict[str, Any] | None = None) -> Message | None:
         snap = snap or self.snapshot()
-        if snap["normalized"] is None:
+        if snap["position"] is None:
             return None
-        return state_message(snap["normalized"], snap["mode"], snap["busy"], snap.get("angles"))
+        return state_message(snap["position"], snap["mode"], snap["busy"], snap.get("angles"))
 
     def status_updates(self, snap: dict[str, Any] | None = None) -> list[Message]:
         """Status messages for anything that changed since the last call."""

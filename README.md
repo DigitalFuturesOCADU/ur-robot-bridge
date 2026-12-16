@@ -10,7 +10,7 @@ It is being built for the Human-Robot Collaboration course in the Digital Future
 
 ## What it does
 
-- **Target following.** Send a position inside a workspace box and the arm moves toward it, filtered and speed-limited.
+- **Target following.** Send a position in centimetres and the arm moves toward it, clamped to a workspace box, filtered and speed-limited.
 - **Clip recording and playback.** Hand-guide the arm in freedrive, save the motion by name, and trigger it from any tool.
 - **Touch events.** The wrist force sensor is turned into simple push, tap, and lean messages.
 - **State out.** Tool position and status stream back to your sketch.
@@ -57,7 +57,9 @@ uv run ur-robot-bridge --config config/arm-a.example.toml --fake --no-window   #
 
 Only one bridge runs per laptop. A second one explains why it will not start.
 
-Tool angle: add degrees after x y z. `/target 0.5 0.5 0.3 45` turns the tool 45° around the vertical, and `/target 0.5 0.5 0.3 45 10 -15` also tilts it 10° about x and -15° about y. Leave them out to keep the tool in its configured orientation. Yaw is held to 90° and tilt to 30° either way unless the config says otherwise.
+Units: positions are centimetres in the robot's own coordinates, the same numbers the pendant shows, and angles are degrees. `/target 0 -65 40` puts the gripper tip 65 cm out from the base and 40 cm up. The window shows the box's corners under the 3D view. The config file uses centimetres and degrees too.
+
+Tool angle: add degrees after x y z. `/target 0 -65 40 45` turns the tool 45° around the vertical, and `/target 0 -65 40 45 10 -15` also tilts it 10° about x and -15° about y. Leave them out to keep the tool in its configured orientation. Yaw is held to 90° and tilt to 30° either way unless the config says otherwise.
 
 Gripper: `/gripper/open`, `/gripper/close`, or `/gripper 0.4` to close it 40%. Optional speed and force follow, each 0 to 1 of the config's caps, as in `/gripper/close 0.3 0.5`. The bridge sends `/gripper/state amount holding moving ready`. Senders are ignored while the arm is stopped. The window's Gripper card works at any time. Activate the gripper from the window or the pendant after power-up.
 

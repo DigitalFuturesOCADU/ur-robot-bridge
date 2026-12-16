@@ -1,6 +1,6 @@
 # Bridge settings for one arm. Copy this file per arm and keep it with the
-# arm's setup card. Units are metres, radians and seconds, in the robot base
-# frame as ur_rtde reports it.
+# arm's setup card. Units are centimetres, degrees and seconds, in the robot
+# base frame, as the pendant shows it.
 
 [robot]
 name = "arm-a"
@@ -10,28 +10,29 @@ target = "sim"            # "sim" or "robot"
 
 [tool]
 # Must match the active TCP on the pendant. The bridge refuses to drive if
-# they differ. 0.194 m is the centre of the open Robotiq 2F-140 fingertip pads,
+# they differ. 19.4 cm is the centre of the open Robotiq 2F-140 fingertip pads,
 # measured from CAD. Use the value Robotiq's URCap sets on the robot.
-tcp_offset = [0.0, 0.0, 0.194, 0.0, 0.0, 0.0]
-# Fixed TCP orientation while following, axis-angle. This is the tool pointing
-# straight down. Check it against the pendant.
-orientation = [3.1416, 0.0, 0.0]
+# x y z in cm, then the rotation as an axis-angle in degrees.
+tcp_offset = [0.0, 0.0, 19.4, 0.0, 0.0, 0.0]
+# The tool's resting orientation, axis-angle in degrees. This is the tool
+# pointing straight down. /target angles turn and tilt it from here.
+orientation = [180.0, 0.0, 0.0]
 
 [limits]
-table_z = 0.052           # top of the work surface, see 3dfiles/drawings/WORKSURFACE.md
-box_min = [-0.4, -0.9, 0.15]
-box_max = [0.4, -0.4, 0.65]
-max_speed = 0.25          # m/s
-max_accel = 0.5           # m/s^2
-approach_speed = 0.05     # m/s, slow move to a far first target
-max_step = 0.05           # m, larger jumps while following are rejected
+table_z = 5.2             # cm, top of the work surface, see 3dfiles/drawings/WORKSURFACE.md
+box_min = [-40.0, -90.0, 15.0]   # cm, where the gripper tip may go
+box_max = [40.0, -40.0, 65.0]
+max_speed = 25.0          # cm/s
+max_accel = 50.0          # cm/s^2
+approach_speed = 5.0      # cm/s, slow move to a far first target
+max_step = 5.0            # cm, larger jumps while following are rejected
 watchdog_ms = 250
-max_angular_speed = 0.3  # rad/s, how fast the tool may turn toward the fixed orientation
-max_angular_accel = 1.0  # rad/s^2
-max_joint_speed = 0.5    # rad/s, each joint, when playing clips
-max_joint_accel = 1.0    # rad/s^2, each joint, when playing clips
-max_yaw = 1.5708         # rad, 90 degrees: how far /target may turn the tool either way
-max_tilt = 0.5236        # rad, 30 degrees: how far /target may tilt the tool about x or y
+max_angular_speed = 17.0  # degrees/s, how fast the tool may turn
+max_angular_accel = 57.0  # degrees/s^2
+max_joint_speed = 28.0    # degrees/s, each joint, when playing clips
+max_joint_accel = 57.0    # degrees/s^2, each joint, when playing clips
+max_yaw = 90.0            # degrees, how far /target may turn the tool either way
+max_tilt = 30.0           # degrees, how far /target may tilt the tool about x or y
 
 [filter]
 min_cutoff = 1.0
@@ -59,7 +60,7 @@ max_seconds = 60          # longest recording
 # (port 63352). Messages ask for speed and force as 0 to 1 of these caps.
 enabled = true
 model = "2F-140"
-max_speed = 0.1          # m/s, finger closing speed (the 2F-140 goes 0.03 to 0.25)
+max_speed = 10.0         # cm/s, finger speed (the 2F-140 goes 3 to 25)
 max_force = 40.0         # N, grip force (the 2F-140 goes 10 to 125)
 
 [network]

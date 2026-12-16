@@ -71,7 +71,7 @@ def test_gate_never_exceeds_the_configured_caps():
 
 
 def test_full_speed_and_force_mean_the_configured_caps():
-    cfg = make_config(gripper={"max_speed": 0.05, "max_force": 25.0}).gripper
+    cfg = make_config(gripper={"max_speed": 5.0, "max_force": 25.0}).gripper  # cm/s, N
     fake = FakeGripper(M)
     move = GripperGate(fake, cfg).move(1.0, 1.0, 1.0)
     assert move.speed == pytest.approx(0.05) and move.force == pytest.approx(25.0)
@@ -81,7 +81,7 @@ def test_config_checks_the_caps_against_the_model():
     with pytest.raises(ConfigError):
         make_config(gripper={"max_force": 200.0})
     with pytest.raises(ConfigError):
-        make_config(gripper={"max_speed": 0.01})
+        make_config(gripper={"max_speed": 1.0})  # cm/s, below the 2F-140's 3
     with pytest.raises(ConfigError):
         make_config(gripper={"model": "3F"})
     looser = make_config(gripper={"max_force": 60.0})

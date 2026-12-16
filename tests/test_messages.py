@@ -18,14 +18,16 @@ from ur_robot_bridge.messages import (
 )
 
 
-def test_target():
-    assert parse_command(Message("/target", (0.5, 1, 0))) == Target((0.5, 1.0, 0.0))
+def test_target_arrives_in_cm_and_becomes_metres():
+    t = parse_command(Message("/target", (12.5, -65, 40)))
+    assert t == Target((0.125, -0.65, 0.4))
+    assert t.angles is None
 
 
 def test_target_angles_arrive_in_degrees_and_become_radians():
-    t = parse_command(Message("/target", (0.5, 0.5, 0.5, 90)))
+    t = parse_command(Message("/target", (0, -65, 40, 90)))
     assert t.angles == pytest.approx((math.pi / 2, 0.0, 0.0))
-    t = parse_command(Message("/target", (0.5, 0.5, 0.5, -45, 10, -20)))
+    t = parse_command(Message("/target", (0, -65, 40, -45, 10, -20)))
     assert t.angles == pytest.approx(tuple(math.radians(d) for d in (-45, 10, -20)))
 
 
@@ -90,7 +92,8 @@ def test_bad_json(text):
 
 
 def test_state_message():
-    msg = state_message((0.123456789, 0.5, 1.0), "follow", True)
-    assert msg == Message("/state", (0.12346, 0.5, 1.0, "follow", 1, 0.0, 0.0, 0.0))
-    msg = state_message((0.5, 0.5, 0.5), "follow", False, (math.pi / 2, 0.1, -0.1))
+    # Metres and radians in, centimetres and degrees out.
+    msg = state_message((0.123456789, -0.65, 0.4), "follow", True)
+    assert msg == Message("/state", (12.35, -65.0, 40.0, "follow", 1, 0.0, 0.0, 0.0))
+    msg = state_message((0.0, -0.65, 0.4), "follow", False, (math.pi / 2, 0.1, -0.1))
     assert msg.args[5:] == (90.0, 5.73, -5.73)

@@ -65,7 +65,8 @@ def _pose(b: Bridge):
 
 
 def _target(b: Bridge, x: float, y: float, z: float) -> None:
-    b.handle(Message("/target", [x, y, z]))
+    """Send a target given in metres, as the message's centimetres."""
+    b.handle(Message("/target", [x * 100, y * 100, z * 100]))
 
 
 def _hold(b: Bridge, xyz, seconds: float) -> None:
@@ -83,10 +84,8 @@ def test_tcp_matches_config(bridge, config):
 
 def test_follows_a_target_and_settles_there(bridge):
     start = _pose(bridge)[:3]
-    norm = bridge.gate.workspace.to_normalized(start)
-    goal = (min(1.0, norm[0] + 0.05), norm[1], norm[2])  # 40 mm along x
-    _hold(bridge, goal, 4.0)
-    want = bridge.gate.workspace.from_normalized(goal)
+    want = (min(bridge.gate.workspace.max[0], start[0] + 0.04), start[1], start[2])  # 4 cm along x
+    _hold(bridge, want, 4.0)
     got = _pose(bridge)[:3]
     assert math.dist(want, got) < 0.003
     assert bridge.mode == "follow"
@@ -95,9 +94,8 @@ def test_follows_a_target_and_settles_there(bridge):
 
 def test_stop_halts_motion_and_latches(bridge):
     start = _pose(bridge)[:3]
-    norm = bridge.gate.workspace.to_normalized(start)
-    _hold(bridge, norm, 0.5)
-    far = (max(0.0, norm[0] - 0.05), norm[1], norm[2])
+    _hold(bridge, start, 0.5)
+    far = (max(bridge.gate.workspace.min[0], start[0] - 0.04), start[1], start[2])
     _hold(bridge, far, 0.15)
     bridge.stop("Test stop")
     time.sleep(1.0)
@@ -112,8 +110,7 @@ def test_stop_halts_motion_and_latches(bridge):
 
 def test_no_targets_pauses_the_arm(bridge, config):
     start = _pose(bridge)[:3]
-    norm = bridge.gate.workspace.to_normalized(start)
-    _hold(bridge, norm, 0.5)
+    _hold(bridge, start, 0.5)
     time.sleep(config.limits.watchdog_ms / 1000 + 0.5)
     assert bridge.mode == "idle"
     assert "No targets" in bridge.gate.last_stop_reason
@@ -123,14 +120,12 @@ def test_no_targets_pauses_the_arm(bridge, config):
 def test_stop_while_moving_fast_leaves_no_protective_stop(bridge):
     # Regression: a robot-side watchdog shorter than the stop tripped a
     # protective stop (C207A0) whenever Stop was pressed at speed.
-    start = bridge.gate.workspace.to_normalized(_pose(bridge)[:3])
+    start = _pose(bridge)[:3]
     _hold(bridge, start, 0.3)
     w = bridge.gate.workspace
-    x_span = w.max[0] - w.min[0]
     t0 = time.monotonic()
-    while (el := time.monotonic() - t0) < 1.5:  # targets moving at 0.2 m/s along x
-        nx = start[0] - 0.2 * el / x_span
-        _target(bridge, max(0.0, nx), start[1], start[2])
+    while (el := time.monotonic() - t0) < 1.5:  # targets moving at 20 cm/s along x
+        _target(bridge, max(w.min[0], start[0] - 0.2 * el), start[1], start[2])
         time.sleep(1 / 60)
     bridge.stop("Test stop at speed")
     time.sleep(2.0)
@@ -166,17 +161,15 @@ def _no_protective_stop(b: Bridge):
 
 
 def test_record_from_targets_then_play_it_back(bridge):
-    w = bridge.gate.workspace
-    start = w.to_normalized(_pose(bridge)[:3])
+    start = _pose(bridge)[:3]
     _hold(bridge, start, 0.5)
     bridge.record("ursim-arc", freedrive=False, replace=True)
     t0 = time.monotonic()
-    while (el := time.monotonic() - t0) < 3.0:  # an arc of about 60 mm at 0.04 m/s
+    while (el := time.monotonic() - t0) < 3.0:  # an arc of about 6 cm at 4 cm/s
         a = math.pi * el / 3.0
-        _target(bridge, start[0] + 0.06 * math.sin(a) / (w.max[0] - w.min[0]),
-                start[1] + 0.03 * (1 - math.cos(a)) / (w.max[1] - w.min[1]), start[2])
+        _target(bridge, start[0] + 0.06 * math.sin(a), start[1] + 0.03 * (1 - math.cos(a)), start[2])
         time.sleep(1 / 60)
-    end_target = (start[0], start[1] + 0.06 / (w.max[1] - w.min[1]), start[2])
+    end_target = (start[0], start[1] + 0.06, start[2])
     _hold(bridge, end_target, 1.0)
     text = bridge.save_recording()
     assert text.startswith('Saved "ursim-arc"')
@@ -184,7 +177,7 @@ def test_record_from_targets_then_play_it_back(bridge):
     assert clip.seconds > 2.5
 
     # Move away, let follow mode time out, then play the clip from there.
-    _hold(bridge, (start[0] - 0.05, start[1] - 0.05, start[2] + 0.05), 3.0)
+    _hold(bridge, (start[0] - 0.04, start[1] - 0.025, start[2] + 0.025), 3.0)
     time.sleep(0.6)
     assert bridge.mode == "idle"
     bridge.status_updates()
@@ -211,16 +204,14 @@ def test_freedrive_recording_starts_and_ends_cleanly(bridge):
     assert not bridge.gate.freedrive_on
     _no_protective_stop(bridge)
     # The arm can still be driven after freedrive.
-    start = bridge.gate.workspace.to_normalized(_pose(bridge)[:3])
-    _hold(bridge, start, 1.0)
+    _hold(bridge, _pose(bridge)[:3], 1.0)
     assert bridge.mode == "follow"
 
 
 def test_save_a_pose_and_go_back_to_it(bridge):
     here = _pose(bridge)
     bridge.save_pose("ursim-pose", replace=True)
-    start = bridge.gate.workspace.to_normalized(here[:3])
-    _hold(bridge, (start[0] + 0.06, start[1], start[2] - 0.06), 3.0)
+    _hold(bridge, (here[0] + 0.048, here[1], here[2] - 0.03), 3.0)
     time.sleep(0.6)
     assert math.dist(_pose(bridge)[:3], here[:3]) > 0.02
     reply = bridge.handle(Message("/pose", ["ursim-pose"]))
@@ -237,7 +228,7 @@ def test_tool_angles_on_ursim(bridge):
 
     end = time.monotonic() + 12
     while time.monotonic() < end:
-        bridge.handle(Message("/target", [0.5, 0.5, 0.5, 45, 15, -10]))
+        bridge.handle(Message("/target", [0, -65, 40, 45, 15, -10]))
         time.sleep(1 / 30)
     base = quat_from_rotvec(bridge.config.tool.orientation)
     got = tool_angles(base, quat_from_rotvec(tuple(_pose(bridge)[3:])))

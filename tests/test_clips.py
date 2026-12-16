@@ -255,7 +255,7 @@ def test_record_by_hand_then_play_it_back():
     record_by_hand(bridge, driver, clock, clip)
     assert bridge.mode == "record"
     # Targets do nothing while the arm is in freedrive.
-    assert bridge.handle(Message("/target", (0.9, 0.9, 0.9))) is None
+    assert bridge.handle(Message("/target", (32, -45, 60))) is None
     assert driver.setpoints == []
     text = bridge.save_recording()
     assert text.startswith('Saved "wave"') and not driver.freedrive_on
@@ -269,7 +269,7 @@ def test_record_by_hand_then_play_it_back():
     assert bridge.mode == "clip"
     wait_ready(bridge)
     assert bridge.player.state in (PlayState.APPROACH, PlayState.PLAYING)
-    bridge.handle(Message("/target", (0.9, 0.9, 0.9)))  # ignored while a clip plays
+    bridge.handle(Message("/target", (32, -45, 60)))  # ignored while a clip plays
     tick_until_idle(bridge, clock)
     assert driver.setpoints == []  # joint motion only
     assert len(driver.joint_setpoints) > 100
@@ -382,8 +382,8 @@ def test_recording_from_targets_keeps_following():
     bridge, driver, clock = make_bridge()
     bridge.record("drawn", freedrive=False)
     assert not driver.freedrive_on
-    run(bridge, clock, 0.5, target=(0.5, 0.5, 0.5))
-    run(bridge, clock, 2.0, target=(0.6, 0.5, 0.5))
+    run(bridge, clock, 0.5, target=(0, -65, 40))
+    run(bridge, clock, 2.0, target=(8, -65, 40))
     run(bridge, clock, 0.5)
     assert driver.setpoints, "follow mode still moved the arm"
     text = bridge.save_recording()
@@ -394,7 +394,7 @@ def test_no_freedrive_while_following():
     from .test_bridge import run
 
     bridge, driver, clock = make_bridge()
-    run(bridge, clock, 0.2, target=(0.5, 0.5, 0.5))
+    run(bridge, clock, 0.2, target=(0, -65, 40))
     with pytest.raises(ClipError, match="following targets"):
         bridge.record("wave", freedrive=True)
     assert not driver.freedrive_on
@@ -405,7 +405,7 @@ def test_playing_while_following_hands_the_arm_over():
 
     bridge, driver, clock = make_bridge()
     bridge.store.save(sweep_clip("wave"), replace=False)
-    run(bridge, clock, 0.3, target=(0.5, 0.5, 0.5))
+    run(bridge, clock, 0.3, target=(0, -65, 40))
     assert bridge.mode == "follow"
     bridge.handle(Message("/clip/play", ("wave",)))
     assert bridge.mode == "clip"

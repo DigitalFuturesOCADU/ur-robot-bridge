@@ -5,16 +5,22 @@
 // slider sets the height. Move the mouse off the canvas and the targets stop,
 // so the bridge's watchdog pauses the arm. Space sends /stop, R sends /resume.
 //
-// Targets are 0 to 1 on each axis of the box. The bridge turns them into
-// metres, clamps them to the box, and limits speed. The dot shows where the
-// robot's tool actually is, from the /state messages the bridge sends back.
+// Targets are in centimetres in the robot's own coordinates, the same numbers
+// the pendant shows. The bridge clamps them to the box and limits speed. The
+// dot shows where the robot's tool actually is, from the /state messages the
+// bridge sends back.
 
 const BRIDGE_URL = "ws://localhost:8765/ws";
+
+// The workspace box in cm. The bridge window shows it under the 3D view.
+// Copy your arm's numbers here.
+const BOX_MIN = [-40, -90, 15];
+const BOX_MAX = [40, -40, 65];
 
 let socket;
 let connected = false;
 let heightSlider;
-let robot = null;     // latest /state: { x, y, z, mode, busy }
+let robot = null;     // latest /state in cm: { x, y, z, mode, busy }
 let status = "Connecting...";
 
 function setup() {
@@ -22,8 +28,8 @@ function setup() {
   canvas.parent(select("main"));
 
   const row = createDiv().parent(select("main"));
-  createSpan("Height ").parent(row);
-  heightSlider = createSlider(0, 1, 0.5, 0.01).parent(row);
+  createSpan("Height (cm) ").parent(row);
+  heightSlider = createSlider(BOX_MIN[2], BOX_MAX[2], (BOX_MIN[2] + BOX_MAX[2]) / 2, 0.5).parent(row);
   createButton("Stop").parent(row).mousePressed(() => send("/stop"));
   createButton("Resume").parent(row).mousePressed(() => send("/resume"));
 
@@ -37,8 +43,8 @@ function draw() {
   const over = mouseX >= 0 && mouseX <= width && mouseY >= 0 && mouseY <= height;
   if (over) {
     // Screen right is +x. Screen up is +y in the robot base frame.
-    const x = mouseX / width;
-    const y = 1 - mouseY / height;
+    const x = map(mouseX, 0, width, BOX_MIN[0], BOX_MAX[0]);
+    const y = map(mouseY, height, 0, BOX_MIN[1], BOX_MAX[1]);
     send("/target", [x, y, heightSlider.value()]);
     noFill();
     stroke(200, 80, 26);
@@ -48,8 +54,8 @@ function draw() {
   if (robot) {
     noStroke();
     fill(31, 111, 107);
-    const size = 12 + robot.z * 30;   // bigger when higher
-    circle(robot.x * width, (1 - robot.y) * height, size);
+    const size = map(robot.z, BOX_MIN[2], BOX_MAX[2], 12, 42);   // bigger when higher
+    circle(map(robot.x, BOX_MIN[0], BOX_MAX[0], 0, width), map(robot.y, BOX_MIN[1], BOX_MAX[1], height, 0), size);
   }
 
   noStroke();
@@ -57,7 +63,7 @@ function draw() {
   textSize(13);
   text(connected ? "Connected to the bridge" : "Not connected. Is the bridge running?", 10, 20);
   if (robot) {
-    text(`Mode: ${robot.mode}${robot.busy ? " (busy)" : ""}`, 10, 38);
+    text(`Mode: ${robot.mode}${robot.busy ? " (busy)" : ""}   Tool at ${robot.x.toFixed(1)}, ${robot.y.toFixed(1)}, ${robot.z.toFixed(1)} cm`, 10, 38);
   }
   text(status, 10, height - 12);
 }

@@ -12,7 +12,7 @@ ur-robot-bridge is a desktop app (Python core, HTML status window in a native py
 2. **Do not loosen limits.** Never raise default speed, acceleration, workspace box, step limit, or watchdog values in config or code without the maintainer asking. Tightening is fine.
 3. **Every motion path goes through the limiter.** No code may send a motion command to the driver except through `limits.py` and the watchdog. Add a test whenever a new message type can cause motion.
 4. **Stopping wins.** On any error, lost connection, window close, or missing messages, stop motion first, then report. Shutdown must call the driver's stop before disconnecting.
-5. **Units are SI and robot-native.** Metres, radians, seconds, newtons. Poses are `[x, y, z, rx, ry, rz]` in the robot base frame, rotation as an axis-angle vector, matching `ur_rtde`. Normalized 0 to 1 values exist only at the message boundary and are converted in one place.
+5. **Units are SI and robot-native inside the code.** Metres, radians, seconds, newtons. Poses are `[x, y, z, rx, ry, rz]` in the robot base frame, rotation as an axis-angle vector, matching `ur_rtde`. Everything people see or write (messages, the window, the config file) uses centimetres and degrees, in the robot base frame. Those are converted in one place at each boundary (message parsing, config loading, the window's status), and nothing else in the code sees them.
 6. **This is not a safety system.** Do not describe the bridge as making the robot safe, in code comments, UI text, or docs.
 
 ## Stack

@@ -43,27 +43,27 @@ def test_unknown_setting_is_an_error():
 
 def test_box_min_must_be_below_box_max():
     with pytest.raises(ConfigError, match="box_min.y"):
-        make_config(limits={"box_min": [-0.4, -0.3, 0.15]})
+        make_config(limits={"box_min": [-40, -30, 15]})
 
 
 def test_box_floor_must_be_above_table():
     with pytest.raises(ConfigError, match="table_z"):
-        make_config(limits={"box_min": [-0.4, -0.9, 0.05]})
+        make_config(limits={"box_min": [-40, -90, 5]})
 
 
 def test_box_floor_close_to_table_warns():
-    cfg = make_config(limits={"box_min": [-0.4, -0.9, 0.08]})
+    cfg = make_config(limits={"box_min": [-40, -90, 8]})
     assert any("table" in w for w in cfg.warnings)
 
 
 def test_looser_limits_load_with_warnings():
-    cfg = make_config(limits={"max_speed": 0.5, "watchdog_ms": 1000})
+    cfg = make_config(limits={"max_speed": 50, "watchdog_ms": 1000})
     assert len(cfg.warnings) == 2
     assert any("max_speed" in w for w in cfg.warnings)
 
 
 def test_tighter_limits_load_without_warnings():
-    cfg = make_config(limits={"max_speed": 0.1, "max_step": 0.02, "approach_speed": 0.02})
+    cfg = make_config(limits={"max_speed": 10, "max_step": 2, "approach_speed": 2})
     assert cfg.warnings == ()
 
 
@@ -108,20 +108,52 @@ def test_ports_must_differ():
 
 
 def test_tcp_offset_in_millimetres_is_caught():
-    with pytest.raises(ConfigError, match="metres"):
+    with pytest.raises(ConfigError, match="50 cm"):
         make_config(tool={"tcp_offset": [0, 0, 194, 0, 0, 0]})
 
 
-def test_orientation_in_degrees_is_caught():
-    with pytest.raises(ConfigError, match="radians"):
-        make_config(tool={"orientation": [180, 0, 0]})
+def test_orientation_in_radians_is_caught():
+    with pytest.raises(ConfigError, match="degrees now"):
+        make_config(tool={"orientation": [3.1416, 0, 0]})
+
+
+def test_a_config_still_in_metres_is_refused():
+    with pytest.raises(ConfigError, match="centimetres now"):
+        make_config(limits={"table_z": 0.052, "box_min": [-0.4, -0.9, 0.15], "box_max": [0.4, -0.4, 0.65]})
+    with pytest.raises(ConfigError, match="centimetres now"):
+        make_config(tool={"tcp_offset": [0, 0, 0.194, 0, 0, 0]})
+
+
+def test_the_file_is_read_in_cm_and_degrees_and_held_in_metres_and_radians():
+    import math
+
+    cfg = make_config()
+    assert cfg.limits.box_min == pytest.approx((-0.4, -0.9, 0.15))
+    assert cfg.limits.table_z == pytest.approx(0.052)
+    assert cfg.limits.max_speed == pytest.approx(0.25)
+    assert cfg.limits.max_step == pytest.approx(0.05)
+    assert cfg.limits.max_yaw == pytest.approx(math.pi / 2)
+    assert cfg.tool.tcp_offset[2] == pytest.approx(0.194)
+    assert cfg.tool.orientation == pytest.approx((math.pi, 0, 0))
+    assert cfg.gripper.max_speed == pytest.approx(0.1)
+
+
+def test_course_defaults_are_no_looser_than_before_the_switch_to_cm():
+    from ur_robot_bridge.config import LimitsConfig
+
+    d = LimitsConfig(0.05, (-0.4, -0.9, 0.15), (0.4, -0.4, 0.65))
+    before = {"max_speed": 0.25, "max_accel": 0.5, "approach_speed": 0.05, "max_step": 0.05,
+              "max_angular_speed": 0.3, "max_angular_accel": 1.0, "max_joint_speed": 0.5,
+              "max_joint_accel": 1.0, "max_yaw": 1.5708, "max_tilt": 0.5236}
+    for k, v in before.items():
+        assert getattr(d, k) <= v + 1e-12, k
 
 
 def test_vectors_need_the_right_length():
     with pytest.raises(ConfigError, match="tcp_offset"):
-        make_config(tool={"tcp_offset": [0, 0, 0.194]})
+        make_config(tool={"tcp_offset": [0, 0, 19.4]})
     with pytest.raises(ConfigError, match="box_max"):
-        make_config(limits={"box_max": [0.4, -0.4]})
+        make_config(limits={"box_max": [40, -40]})
 
 
 def test_booleans_are_not_numbers():
@@ -159,5 +191,5 @@ def test_clips_cannot_be_longer_than_a_minute():
 
 def test_looser_joint_caps_are_warned_about():
     data = example_data()
-    data["limits"]["max_joint_speed"] = 1.0
+    data["limits"]["max_joint_speed"] = 60.0
     assert any("max_joint_speed" in w for w in parse_config(data).warnings)

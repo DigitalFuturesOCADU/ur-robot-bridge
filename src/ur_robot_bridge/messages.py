@@ -4,10 +4,9 @@ OSC and WebSocket carry the same messages. WebSocket frames are JSON objects
 with an `address` and an `args` array, for example
 `{"address": "/target", "args": [0.5, 0.5, 0.2]}`.
 
-Targets arrive as 0 to 1 values on each axis of the workspace box. They stay
-normalized here and are converted to metres in one place, `Workspace.from_normalized`.
-Tool angles arrive in degrees, which students find easiest, and become radians
-here, in `parse_command`. Nothing past this module sees degrees.
+Positions arrive in centimetres in the robot base frame, and angles in
+degrees. `parse_command` turns them into metres and radians, and the outgoing
+messages turn them back. Nothing past this module sees centimetres or degrees.
 """
 
 from __future__ import annotations
@@ -16,6 +15,8 @@ import json
 import math
 from dataclasses import dataclass
 from typing import Any, Union
+
+from . import units
 
 MAX_JSON_BYTES = 4096
 MAX_NAME_LENGTH = 64
@@ -36,7 +37,7 @@ class Message:
 
 @dataclass(frozen=True)
 class Target:
-    normalized: tuple[float, float, float]
+    point: tuple[float, float, float]  # metres, base frame
     # (yaw, tilt_x, tilt_y) in radians from the config orientation, or None for the config orientation.
     angles: tuple[float, float, float] | None = None
 
@@ -86,14 +87,14 @@ def parse_command(msg: Message) -> Command:
         case "/target":
             if len(a) not in (3, 4, 6):
                 raise MessageError(
-                    "/target needs x y z (each 0 to 1), then optionally yaw, or yaw tilt_x tilt_y, in degrees"
+                    "/target needs x y z in centimetres, then optionally yaw, or yaw tilt_x tilt_y, in degrees"
                 )
             values = [_number(v, "/target") for v in a]
             angles = None
             if len(values) > 3:
                 degrees = values[3:] + [0.0] * (6 - len(values))
-                angles = tuple(math.radians(d) for d in degrees)
-            return Target(tuple(values[:3]), angles)  # type: ignore[arg-type]
+                angles = tuple(units.rad(d) for d in degrees)
+            return Target(tuple(units.m(v) for v in values[:3]), angles)  # type: ignore[arg-type]
         case "/pose":
             if len(a) != 1:
                 raise MessageError("/pose needs 1 argument: the pose name")
@@ -155,11 +156,14 @@ def to_json(msg: Message) -> str:
 
 
 def state_message(
-    normalized: tuple[float, float, float], mode: str, busy: bool, angles: tuple[float, float, float] | None = None
+    position: tuple[float, float, float], mode: str, busy: bool, angles: tuple[float, float, float] | None = None
 ) -> Message:
-    """Tool position (0 to 1), mode, busy, then the tool's yaw, tilt_x and tilt_y in degrees."""
-    x, y, z = (round(v, 5) for v in normalized)
-    yaw, tx, ty = (round(math.degrees(v), 2) + 0.0 for v in (angles or (0.0, 0.0, 0.0)))  # + 0.0 drops -0.0
+    """Tool position in cm, mode, busy, then the tool's yaw, tilt_x and tilt_y in degrees.
+
+    Takes metres and radians. + 0.0 turns -0.0 into 0.0.
+    """
+    x, y, z = (round(units.cm(v), 2) + 0.0 for v in position)
+    yaw, tx, ty = (round(units.deg(v), 2) + 0.0 for v in (angles or (0.0, 0.0, 0.0)))  # + 0.0 drops -0.0
     return Message("/state", (x, y, z, mode, int(busy), yaw, tx, ty))
 
 

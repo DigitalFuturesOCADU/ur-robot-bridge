@@ -8,9 +8,12 @@ It is being built for the Human-Robot Collaboration course in the Digital Future
 
 > **Not affiliated with Universal Robots.** This is an independent open-source project. It is not made, endorsed, or supported by Universal Robots A/S. "Universal Robots", "UR", and "PolyScope" are their trademarks.
 
+**Students:** start with the [student guide](docs/STUDENT_GUIDE.md) and the [message card](docs/MESSAGE_CARD.md).
+
 ## What it does
 
-- **Target following.** Send a position in centimetres and the arm moves toward it, clamped to a workspace box, filtered and speed-limited.
+- **One point at a time.** Send a position in centimetres and the arm goes there in a straight line and stops, like a MoveL on the pendant.
+- **Target following.** Stream positions and the arm follows them live, clamped to a workspace box, filtered and speed-limited.
 - **Clip recording and playback.** Hand-guide the arm in freedrive, save the motion by name, and trigger it from any tool.
 - **Touch events (planned).** The wrist force sensor turned into simple push, tap, and lean messages. Not built yet, since it can only be tested on the arm.
 - **State out.** Tool position and status stream back to your sketch.
@@ -45,7 +48,7 @@ Run the bridge against the fake robot:
 uv run ur-robot-bridge --config config/arm-a.example.toml --fake
 ```
 
-The status window opens. Closing it stops the arm and quits the bridge. Then try the p5.js sender in [examples/p5js/follow-mouse](examples/p5js/follow-mouse).
+The status window opens. Closing it stops the arm and quits the bridge. Then try the p5.js senders in order: [send-one-point](examples/p5js/send-one-point), [slow-generator](examples/p5js/slow-generator), and [follow-mouse](examples/p5js/follow-mouse).
 
 Other options:
 

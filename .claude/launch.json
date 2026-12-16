@@ -8,9 +8,9 @@
       "port": 8765
     },
     {
-      "name": "p5-follow-example",
+      "name": "p5-examples",
       "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "python", "-m", "http.server", "8000", "--bind", "127.0.0.1", "--directory", "examples/p5js/follow-mouse"],
+      "runtimeArgs": ["run", "python", "-m", "http.server", "8000", "--bind", "127.0.0.1", "--directory", "examples/p5js"],
       "port": 8000
     }
   ]

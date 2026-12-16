@@ -156,7 +156,7 @@ Chosen by the maintainer. Everything people see or write uses centimetres and de
 
 ## 5. Messages
 
-Draft. Names and ranges are placeholders. OSC and WebSocket carry the same messages. WebSocket uses JSON with an `address` field and an `args` array.
+The student version is [docs/MESSAGE_CARD.md](docs/MESSAGE_CARD.md). Keep the two in step. OSC and WebSocket carry the same messages. WebSocket uses JSON with an `address` field and an `args` array.
 
 | Direction | Address | Args | Meaning |
 |---|---|---|---|

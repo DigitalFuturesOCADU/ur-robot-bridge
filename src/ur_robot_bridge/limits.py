@@ -214,6 +214,19 @@ REACH_TURN = math.radians(8)
 # passes a straight arm, where the joints would have to swing round.
 REACH_JUMP = math.radians(30)
 
+# A move or pose has ended when the robot is this close to its last setpoint.
+# The robot trails its setpoints, further with the pendant's speed slider
+# turned down, so the last setpoint is held until it gets there.
+SETTLE_M = 5e-4  # m
+SETTLE_RAD = 2e-3  # rad, tool turn
+SETTLE_Q = 1e-3  # rad, each joint
+SETTLE_S = 4.0  # s, give up waiting after this
+
+PENDANT_TOOK_CONTROL = (
+    "The pendant took control, by jogging or running a program. "
+    "Press Resume in the window to hand control back to the bridge"
+)
+
 # Names for the caps a joint setpoint is measured against, as the window says them.
 CAP_NAMES = {
     "joint_speed": "the joint speed cap",
@@ -393,6 +406,25 @@ class MotionGate:
 
     def actual_joints(self) -> Joints6:
         return tuple(self._driver.joint_positions())  # type: ignore[return-value]
+
+    def settled(self) -> bool:
+        """Whether the robot has reached the last setpoint sent, within SETTLE_*."""
+        if self._joint_run:
+            q = self._joints.q
+            return q is not None and max(abs(a - b) for a, b in zip(self.actual_joints(), q)) <= SETTLE_Q
+        if self._prev is None:
+            return True
+        pose = self.actual_pose()
+        return (
+            dist(pose[:3], self._prev) <= SETTLE_M
+            and angle_between(quat_from_rotvec(tuple(pose[3:])), self._prev_q) <= SETTLE_RAD  # type: ignore[arg-type]
+        )
+
+    def distance_to_setpoint(self) -> float:
+        """How far the tool is from the last servoL setpoint, in metres."""
+        if self._prev is None:
+            return 0.0
+        return dist(self.actual_pose()[:3], self._prev)
 
     @property
     def active(self) -> bool:
@@ -663,6 +695,13 @@ class MotionGate:
             raise MotionRefused("Not connected to the robot")
         if state.protective_stop or state.emergency_stop:
             raise MotionRefused("Clear the stop on the pendant first")
+        if not state.has_control:
+            if by_sender:
+                raise MotionRefused("The pendant has control. Resume at the window")
+            try:
+                self._driver.take_control()
+            except DriverError as e:
+                raise MotionRefused(str(e)) from e
         if not self._tcp_checked:
             self.check_tcp()
         self.latched = False
@@ -683,6 +722,8 @@ class MotionGate:
             self._refuse("Emergency stop")
         if state.protective_stop:
             self._refuse("Protective stop")
+        if not state.has_control:
+            self._refuse(PENDANT_TOOK_CONTROL)
 
     def _refuse(self, reason: str) -> NoReturn:
         self.stop(reason, latch=True)

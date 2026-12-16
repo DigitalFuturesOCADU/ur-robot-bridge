@@ -306,7 +306,8 @@ function render(s) {
   const amber = s.busy || s.mode === "record" || s.mode === "paused";
   state.className = `state ${s.latched ? "stopped" : s.mode === "follow" ? "ok" : amber ? "busy" : ""}`;
   let detail = "";
-  if (s.latched && s.sender_can_resume) detail = "A sender sent /stop. Targets are ignored until you press Resume or the sender sends /resume.";
+  if (s.latched && robot.connected && robot.has_control === false) detail = "Jog on the pendant, and press Save pose here, as you like. Resume hands control back to the bridge, without moving the arm.";
+  else if (s.latched && s.sender_can_resume) detail = "A sender sent /stop. Targets are ignored until you press Resume or the sender sends /resume.";
   else if (s.latched) detail = "Targets are ignored until you press Resume. Only this window can clear this stop.";
   else if (s.mode === "approach") detail = "The sender should hold still until this says Following.";
   else if (s.mode === "move") detail = "Going to one point in a straight line, then stopping there. Stop halts it.";
@@ -316,6 +317,10 @@ function render(s) {
   else if (s.mode === "idle") detail = "Send /move x y z to go to a point, or stream /target x y z to follow.";
   setText("status-detail", detail);
   $("resume").disabled = !s.latched;
+  const slider = robot.connected ? robot.speed_fraction : 1;
+  const sliderNote = $("slider-warning");
+  sliderNote.hidden = !(slider < 0.99);
+  setText("slider-warning", `The pendant's speed slider is at ${Math.round(slider * 100)}%. The bridge does not slow down with it, and the arm trails further behind. Set it to 100%.`);
 
   setText("connected", robot.connected ? "Connected" : "Not connected");
   setText("robot-mode", robot.robot_mode.replaceAll("_", " "));

@@ -18,7 +18,16 @@ from enum import Enum
 
 from ..config import Config
 from ..filters import OneEuro3
-from ..limits import Limiter, MotionGate, MotionProfile, MotionRefused, OrientationProfile, TargetCheck, Verdict
+from ..limits import (
+    SETTLE_S,
+    Limiter,
+    MotionGate,
+    MotionProfile,
+    MotionRefused,
+    OrientationProfile,
+    TargetCheck,
+    Verdict,
+)
 from ..rotation import angle_between, quat_from_rotvec, tool_orientation
 from ..vec import Vec3, dist
 from ..watchdog import Watchdog
@@ -73,6 +82,7 @@ class FollowMode:
         self.stats = FollowStats()
         self._last_accepted: Vec3 | None = None
         self._goal: Vec3 | None = None
+        self._settle_ticks = 0
         # The latest target as sent and as accepted, kept after a stop, for the window.
         self.last_target: tuple[Vec3, Vec3 | None, float] | None = None
         # Set when a run starts with a large turn, for the bridge to announce once.
@@ -197,6 +207,7 @@ class FollowMode:
         else:
             self._watchdog.disarm()  # a move ends following; it does not need targets
         self.state = FollowState.MOVE
+        self._settle_ticks = 0
         self.move_from = self._profile.position
         self.move_speed = self._limits.approach_speed if speed is None else speed * self._limits.max_speed
         self._last_accepted = None
@@ -252,7 +263,19 @@ class FollowMode:
             and max(abs(v) for v in self._profile.velocity) <= ARRIVED_M_S
             and angle_between(orientation, self._orientation_goal) <= ARRIVED_RAD
         ):
+            # The setpoints are there. Hold the last one until the robot,
+            # which trails them, is there too.
+            self._settle_ticks += 1
+            settled = self._gate.settled()
+            if not settled and self._settle_ticks * self._gate.dt < SETTLE_S:
+                return
+            short = self._gate.distance_to_setpoint()
             self.move_event = f"Arrived at {_cm(self._goal)} cm"
+            if not settled:
+                self.move_event += (
+                    f", but the arm stopped {short * 100:.1f} cm short. "
+                    "Check that the pendant's speed slider is at 100%"
+                )
             self._gate.finish()
             self._to_idle()
 

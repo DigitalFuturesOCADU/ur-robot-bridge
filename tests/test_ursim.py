@@ -265,6 +265,61 @@ def test_joint_check_tracks_the_robot_joints(bridge):
     _no_protective_stop(bridge)
 
 
+def _wait(cond, seconds: float) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_pendant_taking_control_stops_the_bridge_and_resume_takes_it_back(bridge):
+    """Jogging on the pendant ends the bridge's control script. Stopping it from
+    the dashboard does the same, and can be done from a test."""
+    assert _dashboard("stop").startswith("Stopped")
+    assert _wait(lambda: bridge.mode == "stopped", 3.0), bridge.mode
+    assert "pendant took control" in bridge.gate.latch_reason
+    assert bridge.handle(Message("/resume")).args[0].startswith("Cannot resume")
+
+    here = _pose(bridge)
+    assert bridge.resume().args[0] == "Resumed"
+    time.sleep(0.5)
+    assert math.dist(_pose(bridge)[:3], here[:3]) < 1e-4  # taking control back does not move the arm
+    goal = (here[0] + 0.05 if here[0] < 0 else here[0] - 0.05, here[1], here[2])
+    assert bridge.handle(Message("/move", [v * 100 for v in goal])).args[0].startswith("Moving to")
+    assert _wait(lambda: bridge.mode == "idle", 15.0)
+    assert math.dist(_pose(bridge)[:3], goal) < 0.001
+    _no_protective_stop(bridge)
+
+
+def test_speed_slider_does_not_slow_servo_moves_and_moves_still_arrive(bridge):
+    """The pendant's speed slider leaves servoL at full speed in URSim, but the
+    robot trails further behind. A /move holds its last setpoint until it is there."""
+    import rtde_io
+
+    io = rtde_io.RTDEIOInterface(HOST)
+    try:
+        io.setSpeedSlider(0.5)
+        time.sleep(0.5)
+        assert bridge.snapshot()["robot"]["speed_fraction"] == 0.5
+        here = _pose(bridge)[:3]
+        goal = (here[0] + 0.12 if here[0] < 0 else here[0] - 0.12, here[1], here[2])
+        start = time.monotonic()
+        assert bridge.handle(Message("/move", [*(v * 100 for v in goal), 0, 1])).args[0].startswith("Moving to")
+        assert _wait(lambda: bridge.mode == "idle", 15.0)
+        took = time.monotonic() - start
+        arrived = [m.args[0] for m in bridge.status_updates() if m.args[0].startswith("Arrived")]
+        assert arrived and "short" not in arrived[-1], arrived
+        assert math.dist(_pose(bridge)[:3], goal) < 0.001
+        assert took < 3.0  # 12 cm at 25 cm/s, not slowed to half speed
+    finally:
+        io.setSpeedSlider(1.0)
+        time.sleep(0.3)
+        io.disconnect()
+    _no_protective_stop(bridge)
+
+
 def test_tool_angles_on_ursim(bridge):
     """Turn and tilt from /target reach the robot within the caps."""
     from ur_robot_bridge.rotation import quat_from_rotvec, tool_angles

@@ -27,6 +27,8 @@ class FakeDriver:
         self.freedrive_on = False
         self._connected = False
         self._protective_stop = False
+        self._has_control = True
+        self.speed_fraction = 1.0
         self.calls: list[str] = []
         self.keepalives = 0
         self.setpoints: list[Pose6] = []
@@ -48,6 +50,8 @@ class FakeDriver:
             protective_stop=self._protective_stop,
             robot_mode="running" if self._connected else "disconnected",
             safety_status="protective_stop" if self._protective_stop else "normal",
+            has_control=self._has_control,
+            speed_fraction=self.speed_fraction,
         )
 
     def tcp_pose(self) -> Pose6:
@@ -89,6 +93,8 @@ class FakeDriver:
         self._require_connected()
         if self._protective_stop:
             raise DriverError("Robot is in a protective stop")
+        if not self._has_control:
+            raise DriverError("servoL was refused by the robot")
         self.calls.append("servo_l")
         self.setpoints.append(tuple(pose))  # type: ignore[arg-type]
         self._pose = tuple(pose)
@@ -98,6 +104,8 @@ class FakeDriver:
         self._require_connected()
         if self._protective_stop:
             raise DriverError("Robot is in a protective stop")
+        if not self._has_control:
+            raise DriverError("servoJ was refused by the robot")
         self.calls.append("servo_j")
         self.joint_setpoints.append(tuple(q))  # type: ignore[arg-type]
         self.set_joints(q)
@@ -114,6 +122,11 @@ class FakeDriver:
     def stop_script(self) -> None:
         self.calls.append("stop_script")
 
+    def take_control(self) -> None:
+        self._require_connected()
+        self.calls.append("take_control")
+        self._has_control = True
+
     def keepalive(self) -> None:
         self.keepalives += 1
 
@@ -124,6 +137,12 @@ class FakeDriver:
 
     def clear_protective_stop(self) -> None:
         self._protective_stop = False
+
+    def pendant_takes_control(self, pose: Pose6 | None = None) -> None:
+        """Simulate jogging on the pendant, which ends the bridge's control script."""
+        self._has_control = False
+        if pose is not None:
+            self.move_by_hand(pose)
 
     def drop_connection(self) -> None:
         self._connected = False

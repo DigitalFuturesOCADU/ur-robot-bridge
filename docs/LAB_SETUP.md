@@ -45,12 +45,15 @@ Take a photo of each item.
 
 - Pendant in Local mode until the run starts.
 - Simulation evidence from the group, and a spoken explanation of what the arm will do.
-- Reduced speed for the first run.
+- Reduced speed for the first run, from lower caps in the config or the robot's reduced mode limits. The pendant's speed slider does not slow the bridge's motion (in URSim), so it is not a speed control here. Keep it at 100%.
 - Someone at the pendant with the emergency stop within reach.
 
 ## 7. Still to test on the arms
 
 - Whether Local mode blocks `ur_rtde` control.
+- Jogging on the pendant with the bridge connected. In URSim it ends the bridge's control script, the bridge stops and says so, and the window's Resume takes control back.
+- The speed slider. In URSim it does not slow `servoL` or `servoJ`.
+- Whether the pendants show RX RY RZ in radians or degrees, and that Feature is set to Base on the Move screen.
 - Whether `ur_rtde` needs Remote Control mode.
 - Servo settings that are smooth on a UR10e.
 - Wrist 3 starting angle. Start each session with wrist 3 near 0°, so turning the tool to the config orientation cannot reach the joint limit.

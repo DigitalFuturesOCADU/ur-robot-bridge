@@ -23,7 +23,7 @@ from .clips import ClipError, ClipStore, check_name
 from . import kinematics, units
 from .config import Config
 from .driver.base import RobotDriver
-from .limits import GripperGate, MotionGate, MotionRefused, TargetCheck, Verdict
+from .limits import PENDANT_TOOK_CONTROL, GripperGate, MotionGate, MotionRefused, TargetCheck, Verdict
 from .gripper import GripperDevice, describe
 from .messages import (
     ClipPlay,
@@ -75,6 +75,7 @@ class Bridge:
         self.gripper = GripperGate(gripper, config.gripper) if gripper is not None else None
         self._was_halted = False
         self._ticks = 0
+        self._pendant_ticks = 0
         self.follow = FollowMode(self.gate, config)
         self.store = ClipStore(config.clips.folder)
         self.recorder = Recorder(self.gate, config, self.store)
@@ -348,8 +349,23 @@ class Bridge:
             self.player.tick()
             self.recorder.tick()
             self.gate.keepalive()
+            self._watch_for_the_pendant()
             if self.gripper is not None:
                 self._hold_gripper_when_the_arm_halts()
+
+    def _watch_for_the_pendant(self) -> None:
+        """Jogging or running a program on the pendant ends the bridge's control
+        script, even while the bridge is idle. Stop and say so, about 10 times a
+        second, so the next message is not refused for a reason nobody can see."""
+        self._pendant_ticks += 1
+        if self._pendant_ticks % 25:
+            return
+        try:
+            robot = self._driver.state()
+        except Exception:
+            return
+        if robot.connected and not robot.has_control and self.gate.latch_reason != PENDANT_TOOK_CONTROL:
+            self._stop_all(PENDANT_TOOK_CONTROL)  # the status tracker reports the stop
 
     def _hold_gripper_when_the_arm_halts(self) -> None:
         """The gate latches by itself while moving. A protective stop or lost
@@ -449,6 +465,8 @@ class Bridge:
                     "connected": robot.connected,
                     "robot_mode": robot.robot_mode,
                     "safety_status": robot.safety_status,
+                    "has_control": robot.has_control,
+                    "speed_fraction": round(robot.speed_fraction, 3),
                 },
                 "mode": self.mode,
                 "status_text": self._status_text(),

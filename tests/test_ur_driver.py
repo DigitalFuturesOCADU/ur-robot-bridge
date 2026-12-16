@@ -49,6 +49,11 @@ class StubControl:
     def stopScript(self):
         self.calls.append(("stopScript",))
 
+    def reuploadScript(self):
+        self.calls.append(("reuploadScript",))
+        self.running = True
+        return True
+
     def getTCPOffset(self):
         return [0.0, 0.0, 0.194, 0.0, 0.0, 0.0]
 
@@ -77,6 +82,9 @@ class StubReceive:
 
     def getRobotMode(self):
         return 7
+
+    def getTargetSpeedFraction(self):
+        return 1.0
 
     def getActualTCPPose(self):
         return [0.0, -0.65, 0.475, 3.1416, 0.0, 0.0]
@@ -120,6 +128,21 @@ def test_state_maps_rtde_modes(driver):
     driver._receive.protective = True
     s = driver.state()
     assert s.protective_stop and not s.can_move and s.safety_status == "protective_stop"
+
+
+def test_jogging_on_the_pendant_shows_as_lost_control(driver):
+    driver._control.running = False  # jogging ends the control script
+    assert not driver.state().has_control
+
+
+def test_take_control_restarts_the_script_and_its_watchdog(driver):
+    driver.take_control()
+    assert ("reuploadScript",) not in driver._control.calls  # already running
+    driver._control.running = False
+    driver._control.calls.clear()
+    driver.take_control()
+    assert driver._control.calls == [("reuploadScript",), ("setWatchdog", 1.0)]
+    assert driver.state().has_control
 
 
 def test_servo_l_passes_timing_and_maps_refusal(driver):

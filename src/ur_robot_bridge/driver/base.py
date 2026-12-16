@@ -25,6 +25,11 @@ class RobotState:
     emergency_stop: bool = False
     robot_mode: str = "unknown"
     safety_status: str = "unknown"
+    # False once something else ran on the robot, such as jogging or a program
+    # on the pendant. That ends the bridge's control script until take_control().
+    has_control: bool = True
+    # The pendant's speed slider, 0 to 1.
+    speed_fraction: float = 1.0
 
     @property
     def can_move(self) -> bool:
@@ -61,6 +66,13 @@ class RobotDriver(Protocol):
         ...
 
     def stop_script(self) -> None: ...
+
+    def take_control(self) -> None:
+        """Start the bridge's control script again after the pendant took over.
+
+        Must not move the robot. Raises DriverError if the robot refuses.
+        """
+        ...
 
     def keepalive(self) -> None:
         """Called once per servo period, so the robot can tell the bridge is alive.

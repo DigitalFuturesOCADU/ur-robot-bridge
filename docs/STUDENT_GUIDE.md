@@ -77,7 +77,7 @@ A new `/move` while one is under way replaces it. To visit points in order, send
 
 ## 5. Poses and clips
 
-- **A pose is a saved waypoint.** Move the arm to where you want it with Try a point, then press Save pose in the window and give it a name. `/pose name` goes back there, like a MoveJ, at 5 cm/s or at a speed from 0 to 1. The table shows where each pose ends, and Copy /move gives the same point as a `/move`.
+- **A pose is a saved waypoint.** Move the arm to where you want it, then press Save pose in the window and give it a name. To get it there, use Try a point, or jog on the pendant as in step 1. Jogging takes control from the bridge, which stops and says so. Save your poses, then press Resume in the window to hand control back. Resume does not move the arm. `/pose name` goes back there, like a MoveJ, at 5 cm/s or at a speed from 0 to 1. The table shows where each pose ends, and Copy /move gives the same point as a `/move`.
 - **A clip is a recorded motion.** Record it by guiding the arm by hand, or from the targets a sketch sends. `/clip/play name` plays it, `/clip/stop` stops it.
 
 A new `/pose` replaces the one under way, like `/move`. To visit poses in order, wait for each one to arrive:
@@ -99,6 +99,8 @@ if (msg.args[0].startsWith("At pose")) goNext();
 - **Stop in the window** (the button, or Space) stops the arm. Only the window's Resume clears it.
 - **`/stop` from your sketch** stops the arm too. Your sketch can clear its own stop with `/resume`.
 - **When the robot stops itself**, after a protective stop, a lost connection, or a point the bridge will not send, the status line says why. Fix the cause, then press Resume in the window.
+- **When someone jogs on the pendant**, the bridge stops too. Press Resume in the window to hand control back.
+- **The pendant's speed slider does not slow the bridge.** Keep it at 100%. The window warns when it is lower.
 - **The emergency stop on the pendant** is always there. Know where it is before you run anything.
 
 **The bridge is not a safety system.** It keeps the tool in a box, caps speed, and stops when messages stop, but it runs on a laptop and can be wrong. Safety comes from the robot's own safety settings, the lab's risk assessment, and someone at the arm watching. Run new code against the fake robot first, then on the arm with an instructor.

@@ -23,7 +23,7 @@ from .. import kinematics
 from ..clips import RECORD_RATE_HZ, Clip, ClipError, ClipStore, check_clip, check_name, now_text, plan_approach, plan_play, trim_still
 from ..config import Config
 from ..driver.base import Joints6, Pose6
-from ..limits import MotionGate, MotionRefused
+from ..limits import SETTLE_S, MotionGate, MotionRefused
 
 log = logging.getLogger(__name__)
 
@@ -185,6 +185,7 @@ class ClipPlayer:
         self._approach: list[Joints6] = []
         self._play: list[Joints6] = []
         self._index = 0
+        self._settle_ticks = 0
         self.path: list[tuple[float, float, float]] = []
 
     @property
@@ -246,6 +247,16 @@ class ClipPlayer:
                 self._report(self._playing_text())
                 queue = self._play
             else:
+                # Hold the last setpoint until the robot, which trails
+                # them, is there too.
+                self._settle_ticks += 1
+                if not self._gate.settled() and self._settle_ticks * self._gate.dt < SETTLE_S:
+                    try:
+                        self._gate.servo_joints(queue[-1])
+                    except MotionRefused as e:
+                        self._report(f'Error: "{self.name}" stopped: {e}')
+                        self.cancel()
+                    return
                 self._gate.finish()
                 done = "At pose" if self.kind == "pose" else "Finished"
                 self._report(f'{done}: "{self.name}"')
@@ -320,6 +331,7 @@ class ClipPlayer:
                     self.speed = play.speed
                     self.slowed_by = play.slowed_by
                     self._approach, self._play, self._index = approach, play.setpoints, 0
+                    self._settle_ticks = 0
                     self.path = path
                     self.state = PlayState.APPROACH
                     if approach:

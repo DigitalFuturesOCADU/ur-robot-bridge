@@ -7,6 +7,7 @@ the config. Motion methods here are called only by the motion gate.
 from __future__ import annotations
 
 import logging
+import time
 
 from .base import DriverError, Joints6, Pose6, RobotState
 
@@ -136,6 +137,8 @@ class URDriver:
                 emergency_stop=bool(r.isEmergencyStopped()),
                 robot_mode=ROBOT_MODES.get(r.getRobotMode(), "unknown"),
                 safety_status=safety,
+                has_control=bool(self._control.isProgramRunning()),
+                speed_fraction=float(r.getTargetSpeedFraction()),
             )
         except RuntimeError:
             return RobotState(connected=False, robot_mode="disconnected")
@@ -202,6 +205,26 @@ class URDriver:
             self._control.stopScript()
         except Exception as e:
             log.warning("stopScript failed: %s", e)
+
+    def take_control(self) -> None:
+        control = self._ctrl()
+        try:
+            if control.isProgramRunning():
+                return
+            log.info("Starting the control script again")
+            if not control.reuploadScript():
+                raise RuntimeError("the robot did not start the control script")
+            # The script takes a moment to start running. The arm is stopped
+            # while this waits, so holding up the servo loop does no harm.
+            end = time.monotonic() + 2.0
+            while not control.isProgramRunning() and time.monotonic() < end:
+                time.sleep(0.02)
+            if not control.setWatchdog(1.0 / self.watchdog_s):
+                raise RuntimeError("the robot refused the communication watchdog")
+        except RuntimeError as e:
+            raise DriverError(f"Could not take control back from the pendant: {e}") from e
+        if not control.isProgramRunning():
+            raise DriverError("Could not take control back from the pendant. Is a program running there?")
 
     def keepalive(self) -> None:
         # servoL already counts as a sign of life, so only kick when idle.

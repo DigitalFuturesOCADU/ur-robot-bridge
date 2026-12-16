@@ -14,7 +14,7 @@ from enum import Enum
 from ..config import Config
 from ..filters import OneEuro3
 from ..limits import Limiter, MotionGate, MotionProfile, MotionRefused, OrientationProfile, TargetCheck, Verdict
-from ..rotation import quat_from_rotvec
+from ..rotation import quat_from_rotvec, tool_orientation
 from ..vec import Vec3, dist
 from ..watchdog import Watchdog
 
@@ -40,21 +40,38 @@ class FollowMode:
         self._limits = config.limits
         self._limiter = Limiter(config.limits)
         self._filter = OneEuro3(config.filter.min_cutoff, config.filter.beta, config.filter.d_cutoff)
-        self._profile = MotionProfile(config.limits.max_accel)
+        self._profile = MotionProfile(config.limits.max_accel, (config.limits.box_min, config.limits.box_max))
         self._turn = OrientationProfile(config.limits.max_angular_accel)
-        self._orientation_goal = quat_from_rotvec(config.tool.orientation)
+        self._base_orientation = quat_from_rotvec(config.tool.orientation)
+        self._orientation_goal = self._base_orientation
         self._watchdog = Watchdog(config.limits.watchdog_s)
         self.state = FollowState.IDLE
         self.stats = FollowStats()
         self._last_accepted: Vec3 | None = None
         self._goal: Vec3 | None = None
+        # The latest target as sent and as accepted, kept after a stop, for the window.
+        self.last_target: tuple[Vec3, Vec3 | None, float] | None = None
+        # The latest tool angles (yaw, tilt_x, tilt_y) as sent and as used, in radians.
+        self.last_angles: tuple[Vec3, Vec3] = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
 
     @property
     def workspace(self):
         return self._limiter.workspace
 
-    def on_target(self, point: Vec3, now: float) -> TargetCheck:
-        """Take a target in metres in the base frame."""
+    def clamp_angles(self, angles: Vec3 | None) -> tuple[Vec3, bool]:
+        """Tool angles held to the configured ranges. None means the config orientation."""
+        if angles is None:
+            return (0.0, 0.0, 0.0), False
+        limits = (self._limits.max_yaw, self._limits.max_tilt, self._limits.max_tilt)
+        held = tuple(max(-m, min(m, a)) for a, m in zip(angles, limits))
+        return held, held != tuple(angles)  # type: ignore[return-value]
+
+    def on_target(self, point: Vec3, now: float, angles: Vec3 | None = None) -> TargetCheck:
+        """Take a target in metres in the base frame, and optional tool angles in radians.
+
+        Angles are (yaw, tilt_x, tilt_y) from the configured tool orientation.
+        Without them the tool returns to the configured orientation.
+        """
         if self._gate.latched:
             self.stats.ignored += 1
             return TargetCheck(Verdict.IGNORED, reason=f"Stopped: {self._gate.latch_reason}")
@@ -67,6 +84,10 @@ class FollowMode:
             return TargetCheck(Verdict.IGNORED, reason=self._gate.latch_reason)
 
         check = self._limiter.check_target(point, last_accepted=self._last_accepted, actual=actual)
+        accepted = check.point if check.verdict is not Verdict.REJECT else None
+        self.last_target = (tuple(point), accepted, now)  # type: ignore[assignment]
+        held, angles_clamped = self.clamp_angles(angles)
+        self.last_angles = (tuple(angles) if angles is not None else held, held)  # type: ignore[assignment]
         if check.verdict is Verdict.REJECT:
             self.stats.rejected += 1
             self.stats.last_reject_reason = check.reason
@@ -86,9 +107,10 @@ class FollowMode:
 
         assert check.point is not None
         self.stats.accepted += 1
-        if check.clamped:
+        if check.clamped or angles_clamped:
             self.stats.clamped += 1
         self._last_accepted = check.point
+        self._orientation_goal = tool_orientation(self._base_orientation, *held)
         self._goal = self._filter(check.point, now)
         self._watchdog.feed(now)
         return check
@@ -113,6 +135,11 @@ class FollowMode:
             self.state = FollowState.FOLLOW
 
     @property
+    def goal(self) -> Vec3 | None:
+        """The filtered target the arm is heading for, while following."""
+        return self._goal
+
+    @property
     def filter(self) -> OneEuro3:
         return self._filter
 
@@ -132,6 +159,7 @@ class FollowMode:
 
     def _to_idle(self) -> None:
         self.state = FollowState.IDLE
+        self._orientation_goal = self._base_orientation
         self._last_accepted = None
         self._goal = None
         self._watchdog.disarm()

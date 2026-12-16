@@ -75,7 +75,9 @@ All values live in the config file. Defaults should be conservative. Proposed st
 | Max TCP acceleration | 0.5 m/s² | |
 | Approach speed | 0.05 m/s | Slow move to the first target, or to a far one after a stop |
 | Max step per message | 0.05 m | Larger jumps while following are rejected, not clamped |
-| Orientation | fixed per arm | First version holds tool orientation constant. If the tool starts turned, it turns to this orientation along the shortest path |
+| Orientation | set per arm | The tool's resting orientation. `/target` can turn and tilt the tool from it. Without angles the tool returns to it along the shortest path |
+| Max yaw | 90° (1.5708 rad) | How far `/target` may turn the tool around the vertical, either way |
+| Max tilt | 30° (0.5236 rad) | How far `/target` may tilt the tool about the base x or y axis, either way |
 | Max angular speed | 0.3 rad/s | Cap on how fast the tool turns. Half a turn takes about 11 s |
 | Max angular acceleration | 1.0 rad/s² | |
 | Watchdog timeout | 250 ms | No accepted target for this long means stop |
@@ -83,12 +85,15 @@ All values live in the config file. Defaults should be conservative. Proposed st
 | Max joint acceleration | 1.0 rad/s² | Each joint, for clips and poses |
 | Filter | One Euro, tuned in UI | |
 
-Targets outside the box are clamped to it, and the window shows that clamping happened.
+Targets outside the box are clamped to it, and the window shows that clamping happened. Angles past the yaw or tilt limit are held to it and counted as clamped too.
+
+Tool angles are yaw, tilt x and tilt y in degrees, applied to the configured orientation. Yaw turns the tool around the vertical. Tilt x and tilt y lean it about the base x and y axes, applied after the yaw. With the tool pointing down, yaw 0 tilt 0 0 is the configured orientation. The tool turns toward new angles at the angular speed and acceleration caps, so a large change takes a few seconds. A tilted tool reaches less of the box, since the wrist sits further from the fingertips. Near the box corners a large tilt can meet a joint limit on the real arm.
 
 The box limits the TCP, not the flange. On connect the bridge reads the robot's active TCP offset and refuses to drive if it differs from the config, because a box checked against the wrong point is wrong by the tool length.
 
 How follow mode treats each target:
 
+- **At the box faces.** Follow mode's motion profile knows the box. Near a face it keeps its speed toward that face low enough to stop before it, using a third of the acceleration cap per axis, so a target pushed past a face slides the tool along the face. Before this, the tool could coast a few microns past the face and the gate latched.
 - **First target, or the first after a stop.** If it is within the step limit of the current TCP position, following starts. If it is further, the arm moves to it at the approach speed, and switches to normal speed once it is within the step limit. A target that keeps moving faster than the approach speed is never reached, so the arm keeps approaching slowly. The sender should hold still until the window says Following.
 - **Tool outside the box.** Motion only starts from inside the box. If the tool is outside it, the bridge stops and latches with a message to move the tool inside with the teach pendant.
 - **While following.** The step is measured against the last accepted target. A larger jump is rejected and counted in the window. Rejected targets do not feed the watchdog, so a sender that jumps and stays away stops the arm, and its next target starts a slow approach.
@@ -114,13 +119,16 @@ Draft. Names and ranges are placeholders. OSC and WebSocket carry the same messa
 
 | Direction | Address | Args | Meaning |
 |---|---|---|---|
-| In | `/target` | x y z (0 to 1) | Position inside the workspace box |
+| In | `/target` | x y z (0 to 1), then optionally yaw, or yaw tilt_x tilt_y, in degrees | Tool position inside the workspace box, and its angle. Without angles the tool keeps the configured orientation |
+| In | `/gripper` | amount (0 open, 1 closed), optional speed and force (each 0 to 1 of the configured caps, default 1) | Move the gripper fingers |
+| In | `/gripper/open`, `/gripper/close` | optional speed and force (0 to 1) | Open or close fully |
 | In | `/pose` | name | Move slowly to a saved pose |
 | In | `/clip/play` | name, optional speed (above 0, up to 1, default 1) | Play a saved clip at that fraction of recorded speed |
 | In | `/clip/stop` | | Stop and hold |
 | In | `/stop` | | Stop all motion and latch |
 | In | `/resume` | | Clear a latched stop |
-| Out | `/state` | x y z (0 to 1), mode, busy | Current tool position and status |
+| Out | `/state` | x y z (0 to 1), mode, busy, yaw, tilt_x, tilt_y (degrees) | Current tool position, status and angle |
+| Out | `/gripper/state` | amount (0 open, 1 closed), holding, moving, ready (each 0 or 1) | Gripper fingers. Sent with `/state` when a gripper answers |
 | Out | `/touch` | kind, force (N) | push, tap, or lean |
 | Out | `/status` | text | Connection, protective stop, errors |
 
@@ -135,6 +143,17 @@ Default ports, to confirm: OSC in 9000, OSC out 9001, HTTP and WebSocket 8765. A
 
 Any web page open in the student's browser can try to reach localhost. WebSocket connections are accepted from local pages (`http://localhost`, `http://127.0.0.1`), files opened from disk, the p5.js editor, programs that send no Origin header (TouchDesigner, Unity, Python), and origins listed in `network.allowed_origins`. Other origins are refused. Requests whose Host header is not localhost are refused too, which blocks DNS rebinding.
 
+### 5a. Gripper
+
+The arms carry a Robotiq 2F-140. The bridge drives it through the Robotiq Grippers URCap on the robot, which takes short text commands on port 63352. A thread of its own talks to the URCap and reads the gripper's state about 20 times a second, so a slow reply never holds up the servo loop. Only the latest command waits to be sent.
+
+- **Caps.** `[gripper] max_speed` and `max_force` cap finger speed (m/s) and grip force (N). Messages ask for speed and force as 0 to 1, from the gripper's lowest setting up to the cap. Every move passes `GripperGate` in `limits.py`.
+- **Stopping.** Any arm stop (`/stop`, the Stop button, a protective stop, a lost connection, the bridge quitting) stops a finger move where it is. A grip on an object is kept, so an arm stop does not release a held object. Opening is always a separate action.
+- **While stopped.** Gripper messages from senders are ignored until `/resume`, like targets. The window's gripper buttons still work, so the person at the laptop can release a grip with the arm stopped.
+- **Activation.** A Robotiq gripper must be activated after power-up, which opens and closes the fingers fully once. The bridge never activates it on its own. The window's Activate button or the pendant does.
+- **Feedback.** `/gripper/state` reports the opening as the gripper measures it, whether the fingers stopped on an object, whether they are moving, and whether the gripper is ready for moves.
+- **Testing.** URSim runs the URCap but has no gripper behind it, so it answers `?` and the window says so. Gripper behaviour is tested with a fake gripper and a stand-in URCap socket, and needs a hardware check. The register mapping is linear between Robotiq's published ranges for speed (30 to 250 mm/s) and force (10 to 125 N).
+
 ## 6. Status window and lifecycle
 
 Lessons from PrimusV3, where a Python server and separate browser windows had separate lifetimes and needed heartbeats, browser profiles, idle-quit rules, and orphan recovery to stay in step.
@@ -144,7 +163,8 @@ Lessons from PrimusV3, where a Python server and separate browser windows had se
 - One bridge per laptop. Before connecting to the robot, the bridge asks the HTTP port whether a bridge is there, so a second bridge never takes the first one's control connection. It then names the problem and how to fix it: another bridge (close its window or run `--stop`), or a port held by another program. With a window, startup errors appear in a small window as well as the terminal, and the exit code is 1.
 - `--status` prints what a running bridge is doing. `--stop` stops the arm and quits it. `--no-window` runs without a window, for the build smoke test and for terminals.
 - Student sketches in their own browser connect over WebSocket but never control the bridge's lifetime.
-- The window is a page served by the bridge at `/`, polling `/status` ten times a second. It shows the target (sim or robot) and address, connection state, robot mode and safety status, the status line, live position on a top view of the box with a height bar, incoming message rate, WebSocket senders, clamping and rejection counts, the servo loop, config warnings, and a large Stop button. Space or Escape also press Stop. Resume is enabled only while stopped.
+- The window is a page served by the bridge at `/`, polling `/status` ten times a second. It shows the target (sim or robot) and address, connection state, robot mode and safety status, the status line, a 3D view (below), incoming message rate, WebSocket senders, clamping and rejection counts, the servo loop, config warnings, a gripper card (state, opening, Open, Close, a Close to slider, and Activate when needed), and a large Stop button. Space or Escape also press Stop. Resume is enabled only while stopped.
+- The 3D view draws the arm from its joint positions, the workspace box, the table with a 10 cm grid, and the base axes. It shows the tool with its recent path, the latest target, where a clamped target was sent from, the clip's planned path while one plays, and drop lines to the table for height. Drag turns it, scroll zooms, and Top, Front and Side give flat views for reading positions. It is a plain canvas with no 3D library. `/status` carries `arm` (base, joints, flange and TCP points from the bridge's UR10e model), `target` (as sent, as accepted, the filtered goal, and its age) and the planned clip path.
 - The filter can be tuned from the window while running. Changes are not saved. The window shows the `[filter]` lines to paste into the config.
 - The window's Clips card records, saves, discards, saves poses, and plays saved clips with a speed slider. It shows the clips folder. While typing a name, Space types a space; Escape still stops.
 - The page and its files are sent with `Cache-Control: no-cache`, so a browser or the window never runs an old page against a newer bridge.
@@ -179,6 +199,8 @@ max_angular_speed = 0.3
 max_angular_accel = 1.0
 max_joint_speed = 0.5
 max_joint_accel = 1.0
+max_yaw = 1.5708          # rad, 90 degrees
+max_tilt = 0.5236         # rad, 30 degrees
 
 [filter]
 min_cutoff = 1.0
@@ -198,6 +220,12 @@ http = 8765
 [clips]
 folder = "clips"          # relative to this file. Default ~/Documents/ur-robot-bridge/clips/<robot name>
 max_seconds = 60
+
+[gripper]
+enabled = true
+model = "2F-140"
+max_speed = 0.1           # m/s, finger speed cap
+max_force = 40.0          # N, grip force cap
 
 [network]
 bind = "127.0.0.1"

@@ -2,6 +2,7 @@
 
 from ur_robot_bridge.bridge import Bridge
 from ur_robot_bridge.driver.fake import FakeDriver
+from ur_robot_bridge.gripper import MODELS, FakeGripper
 from ur_robot_bridge.messages import Message
 from ur_robot_bridge.vec import dist
 
@@ -20,7 +21,8 @@ def make_bridge(**sections):
     config = make_config(**sections)
     driver = FakeDriver(pose=(0.0, -0.65, 0.4, 3.1416, 0.0, 0.0))
     clock = Clock()
-    bridge = Bridge(config, driver, clock=clock)
+    gripper = FakeGripper(MODELS[config.gripper.model], clock) if config.gripper.enabled else None
+    bridge = Bridge(config, driver, clock=clock, gripper=gripper)
     bridge.start(run_loop=False)
     return bridge, driver, clock
 
@@ -99,10 +101,10 @@ def test_unknown_poses_and_clips_are_refused_without_motion():
 
 def test_state_message_reports_normalized_position_and_mode():
     bridge, driver, clock = make_bridge()
-    assert bridge.state_message().args == (0.5, 0.5, 0.5, "idle", 0)
+    assert bridge.state_message().args == (0.5, 0.5, 0.5, "idle", 0, 0.0, 0.0, 0.0)
     bridge.handle(Message("/target", (1.0, 1.0, 1.0)))
     msg = bridge.state_message()
-    assert msg.args[3:] == ("approach", 1)
+    assert msg.args[3:5] == ("approach", 1)
 
 
 def test_status_updates_report_changes_once():
@@ -167,3 +169,17 @@ def test_every_tick_sends_a_keepalive_even_when_idle(config):
         bridge.tick()
     assert driver.keepalives == 5
     assert not driver.setpoints
+
+
+def test_status_has_the_arm_and_the_latest_target_for_the_3d_view():
+    bridge, driver, clock = make_bridge()
+    snap = bridge.snapshot()
+    assert snap["target"] is None
+    assert len(snap["arm"]) == 8 and snap["arm"][0] == [0.0, 0.0, 0.0]
+    assert dist(snap["arm"][-1], snap["position"]) < 1e-3  # the chain ends at the TCP
+    assert snap["workspace"]["table_z"] == bridge.config.limits.table_z
+    bridge.handle(Message("/target", (1.4, 0.5, 0.5)))  # past +x, so clamped
+    clock.t += 0.5
+    t = bridge.snapshot()["target"]
+    assert t["requested"][0] > 0.4 and t["accepted"][0] == 0.4
+    assert t["age"] == 0.5

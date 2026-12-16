@@ -252,3 +252,34 @@ def test_gate_will_not_begin_outside_the_box(gate, driver):
         gate.begin()
     assert gate.latched
     assert not driver.setpoints
+
+
+def test_bounded_profile_never_leaves_the_box_and_keeps_the_accel_cap():
+    # Regression: a goal that stops at a face while the setpoint still moves
+    # toward it let the setpoint coast just past the face, and the gate latched.
+    lo, hi = (-0.4, -0.9, 0.15), (0.4, -0.4, 0.65)
+    rng = random.Random(3)
+    dt, a, vmax = 0.004, 0.5, 0.25
+    for trial in range(30):
+        prof = MotionProfile(a, (lo, hi))
+        prof.reset((rng.uniform(-0.3, 0.3), rng.uniform(-0.8, -0.5), rng.uniform(0.2, 0.6)))
+        prev_v = (0.0, 0.0, 0.0)
+        goal = prof.position
+        for i in range(2500):
+            if i % 150 == 0:  # a new goal on or near a face or corner every 0.6 s
+                goal = tuple(rng.choice((l, h, rng.uniform(l, h))) for l, h in zip(lo, hi))
+            p = prof.step(goal, vmax, dt)
+            assert all(l - 1e-9 <= v <= h + 1e-9 for v, l, h in zip(p, lo, hi)), (trial, i, p)
+            assert norm(prof.velocity) <= vmax * (1 + 1e-9)
+            assert norm(sub(prof.velocity, prev_v)) / dt <= a * (1 + 1e-9)
+            prev_v = prof.velocity
+
+
+def test_tool_angles_round_trip():
+    from ur_robot_bridge.rotation import tool_angles, tool_orientation
+
+    base = quat_from_rotvec((math.pi, 0.0, 0.0))  # pointing down
+    rng = random.Random(5)
+    for _ in range(200):
+        a = (rng.uniform(-1.6, 1.6), rng.uniform(-0.6, 0.6), rng.uniform(-0.6, 0.6))
+        assert tool_angles(base, tool_orientation(base, *a)) == pytest.approx(a, abs=1e-9)

@@ -22,9 +22,16 @@ def test_target():
     assert parse_command(Message("/target", (0.5, 1, 0))) == Target((0.5, 1.0, 0.0))
 
 
+def test_target_angles_arrive_in_degrees_and_become_radians():
+    t = parse_command(Message("/target", (0.5, 0.5, 0.5, 90)))
+    assert t.angles == pytest.approx((math.pi / 2, 0.0, 0.0))
+    t = parse_command(Message("/target", (0.5, 0.5, 0.5, -45, 10, -20)))
+    assert t.angles == pytest.approx(tuple(math.radians(d) for d in (-45, 10, -20)))
+
+
 @pytest.mark.parametrize(
     "args",
-    [(0.5, 0.5), (0.5, 0.5, 0.5, 0.5), ("a", 0.5, 0.5), (True, 0.5, 0.5), (math.nan, 0.5, 0.5), (None, 0, 0)],
+    [(0.5, 0.5), (0.5, 0.5, 0.5, 10, 0), (0.5, 0.5, 0.5, 1, 2, 3, 4), (0.5, 0.5, 0.5, "a"), ("a", 0.5, 0.5), (True, 0.5, 0.5), (math.nan, 0.5, 0.5), (None, 0, 0)],
 )
 def test_bad_targets(args):
     with pytest.raises(MessageError):
@@ -84,4 +91,6 @@ def test_bad_json(text):
 
 def test_state_message():
     msg = state_message((0.123456789, 0.5, 1.0), "follow", True)
-    assert msg == Message("/state", (0.12346, 0.5, 1.0, "follow", 1))
+    assert msg == Message("/state", (0.12346, 0.5, 1.0, "follow", 1, 0.0, 0.0, 0.0))
+    msg = state_message((0.5, 0.5, 0.5), "follow", False, (math.pi / 2, 0.1, -0.1))
+    assert msg.args[5:] == (90.0, 5.73, -5.73)

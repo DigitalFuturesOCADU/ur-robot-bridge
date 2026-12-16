@@ -474,3 +474,15 @@ def test_joint_motion_needs_a_matching_arm_model():
     driver._q_stale = False
     with pytest.raises(MotionRefused, match="UR10e model"):
         bridge.gate.begin_joints()
+
+
+def test_status_has_the_planned_tool_path_while_a_clip_plays():
+    bridge, driver, clock = make_bridge()
+    bridge.store.save(sweep_clip("wave"), replace=False)
+    bridge.handle(Message("/clip/play", ("wave",)))
+    wait_ready(bridge)
+    path = bridge.snapshot()["clips"]["playing"]["path"]
+    assert 10 < len(path) <= 302
+    assert max(p[0] for p in path) == pytest.approx(0.1, abs=2e-3)  # the sweep's far end
+    tick_until_idle(bridge, clock)
+    assert bridge.snapshot()["clips"]["playing"] is None

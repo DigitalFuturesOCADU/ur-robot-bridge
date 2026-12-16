@@ -229,3 +229,38 @@ def test_save_a_pose_and_go_back_to_it(bridge):
     time.sleep(0.3)
     assert math.dist(_pose(bridge)[:3], here[:3]) < 0.002
     _no_protective_stop(bridge)
+
+
+def test_tool_angles_on_ursim(bridge):
+    """Turn and tilt from /target reach the robot within the caps."""
+    from ur_robot_bridge.rotation import quat_from_rotvec, tool_angles
+
+    end = time.monotonic() + 12
+    while time.monotonic() < end:
+        bridge.handle(Message("/target", [0.5, 0.5, 0.5, 45, 15, -10]))
+        time.sleep(1 / 30)
+    base = quat_from_rotvec(bridge.config.tool.orientation)
+    got = tool_angles(base, quat_from_rotvec(tuple(_pose(bridge)[3:])))
+    assert [math.degrees(a) for a in got] == pytest.approx([45, 15, -10], abs=0.5)
+    _no_protective_stop(bridge)
+
+
+def test_gripper_urcap_answers_without_a_gripper(config):
+    """URSim runs the Robotiq URCap, but has no gripper to drive. The bridge
+    connects, reports that, and sends no moves. Moves need a hardware check."""
+    from ur_robot_bridge.gripper import MODELS, RobotiqGripper
+
+    g = RobotiqGripper(HOST, MODELS[config.gripper.model])
+    b = Bridge(config, URDriver(HOST), gripper=g)
+    b.start()
+    try:
+        end = time.monotonic() + 5
+        while time.monotonic() < end and not g.state().connected:
+            time.sleep(0.05)
+        time.sleep(0.3)
+        s = b.snapshot()["gripper"]
+        assert s["connected"] and not s["found"]
+        reply = b.handle(Message("/gripper/close", []))
+        assert reply.args[0].startswith("Gripper not ready: No gripper answers")
+    finally:
+        b.shutdown()

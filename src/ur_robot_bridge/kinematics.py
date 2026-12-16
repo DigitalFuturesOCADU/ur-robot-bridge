@@ -46,6 +46,26 @@ def frame(q: Joints6 | list[float], tcp: Pose6 | list[float] = (0.0,) * 6) -> tu
     return (m[0][3], m[1][3], m[2][3]), _quat_from_matrix(m)
 
 
+def chain(q: Joints6 | list[float], tcp: Pose6 | list[float] = (0.0,) * 6) -> list[tuple[float, float, float]]:
+    """Origins of the base, each joint frame, the flange and the TCP. For drawing the arm."""
+    d, a, alpha = UR10E_DH["d"], UR10E_DH["a"], UR10E_DH["alpha"]
+    m = _identity()
+    points = [(0.0, 0.0, 0.0)]
+    for i in range(6):
+        ct, st = math.cos(q[i]), math.sin(q[i])
+        ca, sa = math.cos(alpha[i]), math.sin(alpha[i])
+        # Split each link at its d offset, so the drawing follows the arm's real bends.
+        m = _mul(m, [[ct, -st, 0.0, 0.0], [st, ct, 0.0, 0.0], [0.0, 0.0, 1.0, d[i]], [0.0, 0.0, 0.0, 1.0]])
+        if d[i]:
+            points.append((m[0][3], m[1][3], m[2][3]))
+        m = _mul(m, [[1.0, 0.0, 0.0, a[i]], [0.0, ca, -sa, 0.0], [0.0, sa, ca, 0.0], [0.0, 0.0, 0.0, 1.0]])
+        if a[i]:
+            points.append((m[0][3], m[1][3], m[2][3]))
+    m = _mul(m, _pose_matrix(tcp))
+    points.append((m[0][3], m[1][3], m[2][3]))
+    return points
+
+
 def position(q: Joints6 | list[float], tcp: Pose6 | list[float] = (0.0,) * 6) -> tuple[float, float, float]:
     m = _mul(_flange(q), _pose_matrix(tcp))
     return (m[0][3], m[1][3], m[2][3])

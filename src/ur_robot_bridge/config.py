@@ -27,9 +27,14 @@ COURSE_DEFAULTS = {
     "max_angular_accel": 1.0,
     "max_joint_speed": 0.5,
     "max_joint_accel": 1.0,
+    "max_yaw": 1.5708,
+    "max_tilt": 0.5236,
 }
 
 # Where clips go when the config does not say.
+# Gripper caps. Low on purpose: fingers can pinch.
+GRIPPER_DEFAULTS = {"max_speed": 0.1, "max_force": 40.0}
+
 DEFAULT_CLIPS_FOLDER = "~/Documents/ur-robot-bridge/clips"
 MAX_CLIP_SECONDS = 60.0
 
@@ -76,6 +81,8 @@ class LimitsConfig:
     max_angular_accel: float = COURSE_DEFAULTS["max_angular_accel"]  # rad/s^2
     max_joint_speed: float = COURSE_DEFAULTS["max_joint_speed"]  # rad/s, each joint, clips only
     max_joint_accel: float = COURSE_DEFAULTS["max_joint_accel"]  # rad/s^2, each joint, clips only
+    max_yaw: float = COURSE_DEFAULTS["max_yaw"]  # rad, turn either way from tool.orientation
+    max_tilt: float = COURSE_DEFAULTS["max_tilt"]  # rad, tilt about base x or y from tool.orientation
 
     @property
     def watchdog_s(self) -> float:
@@ -122,6 +129,14 @@ class ClipsConfig:
 
 
 @dataclass(frozen=True)
+class GripperConfig:
+    enabled: bool = False
+    model: str = "2F-140"
+    max_speed: float = GRIPPER_DEFAULTS["max_speed"]  # m/s, finger closing speed
+    max_force: float = GRIPPER_DEFAULTS["max_force"]  # N, grip force
+
+
+@dataclass(frozen=True)
 class Config:
     robot: RobotConfig
     tool: ToolConfig
@@ -131,6 +146,7 @@ class Config:
     ports: PortsConfig = field(default_factory=PortsConfig)
     network: NetworkConfig = field(default_factory=NetworkConfig)
     clips: ClipsConfig = field(default_factory=lambda: ClipsConfig(Path(DEFAULT_CLIPS_FOLDER).expanduser()))
+    gripper: GripperConfig = field(default_factory=GripperConfig)
     warnings: tuple[str, ...] = ()
 
 
@@ -152,7 +168,7 @@ def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> Config:
 
     A relative clips folder is taken from base_dir, the config file's folder.
     """
-    known = {"robot", "tool", "limits", "filter", "servo", "ports", "network", "clips"}
+    known = {"robot", "tool", "limits", "filter", "servo", "ports", "network", "clips", "gripper"}
     _no_unknown("", data, known)
     for required in ("robot", "tool", "limits"):
         if required not in data:
@@ -166,15 +182,19 @@ def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> Config:
     ports = _ports(_table(data, "ports"))
     network = _network(_table(data, "network"))
     clips = _clips(_table(data, "clips"), robot.name, base_dir or Path.cwd())
+    gripper = _gripper(_table(data, "gripper"))
 
     warnings = _looser_than_defaults(limits)
+    for k, default in GRIPPER_DEFAULTS.items():
+        if getattr(gripper, k) > default:
+            warnings.append(f"gripper.{k} is {getattr(gripper, k)}, looser than the course default of {default}.")
     clearance = limits.box_min[2] - limits.table_z
     if clearance < TABLE_CLEARANCE_WARN:
         warnings.append(
             f"The box floor is {clearance * 1000:.0f} mm above the table top. "
             "Check that the gripper clears the table."
         )
-    return Config(robot, tool, limits, filt, servo, ports, network, clips, tuple(warnings))
+    return Config(robot, tool, limits, filt, servo, ports, network, clips, gripper, tuple(warnings))
 
 
 # Sections
@@ -294,6 +314,26 @@ def _clips(t: dict[str, Any], arm: str, base_dir: Path) -> ClipsConfig:
     if not 1.0 <= max_seconds <= MAX_CLIP_SECONDS:
         raise ConfigError(f"clips.max_seconds must be between 1 and {MAX_CLIP_SECONDS:.0f}")
     return ClipsConfig(folder, max_seconds)
+
+
+def _gripper(t: dict[str, Any]) -> GripperConfig:
+    from .gripper import MODELS
+
+    _no_unknown("gripper", t, {"enabled", "model", *GRIPPER_DEFAULTS})
+    enabled = t.get("enabled", False)
+    if not isinstance(enabled, bool):
+        raise ConfigError("gripper.enabled must be true or false")
+    model = _str(t, "gripper", "model", default="2F-140")
+    if model not in MODELS:
+        raise ConfigError(f"gripper.model must be one of {', '.join(MODELS)}")
+    m = MODELS[model]
+    speed = _num(t, "gripper", "max_speed", default=GRIPPER_DEFAULTS["max_speed"])
+    force = _num(t, "gripper", "max_force", default=GRIPPER_DEFAULTS["max_force"])
+    if not m.min_speed <= speed <= m.max_speed:
+        raise ConfigError(f"gripper.max_speed must be between {m.min_speed} and {m.max_speed} m/s for the {model}")
+    if not m.min_force <= force <= m.max_force:
+        raise ConfigError(f"gripper.max_force must be between {m.min_force:.0f} and {m.max_force:.0f} N for the {model}")
+    return GripperConfig(enabled, model, speed, force)
 
 
 def _looser_than_defaults(limits: LimitsConfig) -> list[str]:

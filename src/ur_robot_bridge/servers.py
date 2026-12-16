@@ -113,6 +113,8 @@ class Servers:
         app.router.add_post("/api/clip/pose", self._api_pose)
         app.router.add_post("/api/clip/play", self._api_play)
         app.router.add_post("/api/clip/stop", self._api_clip_stop)
+        app.router.add_post("/api/gripper", self._api_gripper)
+        app.router.add_post("/api/gripper/activate", self._api_gripper_activate)
         self._runner = web.AppRunner(app, access_log=None)
         await self._runner.setup()
         try:
@@ -232,7 +234,7 @@ class Servers:
             return web.json_response({"ok": False, "status": str(e)})
         except (ValueError, KeyError, TypeError) as e:
             return web.json_response({"ok": False, "status": f"Bad request: {e}"}, status=400)
-        ok = not text.startswith(("Error", "No clip"))
+        ok = not text.startswith(("Error", "No clip", "Gripper not ready"))
         return web.json_response({"ok": ok, "status": text})
 
     async def _api_record(self, request: web.Request) -> web.Response:
@@ -259,6 +261,20 @@ class Servers:
 
     async def _api_clip_stop(self, request: web.Request) -> web.Response:
         return await self._clip_call(request, lambda b: self._bridge.stop_clip())
+
+    # Gripper. The window's buttons work while the arm is stopped.
+
+    async def _api_gripper(self, request: web.Request) -> web.Response:
+        def move(b):
+            values = [b.get(k, 1.0) for k in ("closed", "speed", "force")]
+            if "closed" not in b or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values):
+                raise ValueError("closed, speed and force must be numbers")
+            return self._bridge.gripper_move(*(float(v) for v in values))
+
+        return await self._clip_call(request, move)
+
+    async def _api_gripper_activate(self, request: web.Request) -> web.Response:
+        return await self._clip_call(request, lambda b: self._bridge.gripper_activate())
 
     async def _ws(self, request: web.Request) -> web.StreamResponse:
         origin = request.headers.get("Origin")
@@ -294,6 +310,9 @@ class Servers:
                 state = self._bridge.state_message(snap)
                 if state is not None:
                     out.insert(0, state)
+                grip = self._bridge.gripper_state_message()
+                if grip is not None:
+                    out.insert(1, grip)
                 for msg in out:
                     await self._broadcast(msg)
             except asyncio.CancelledError:

@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable
 
+from .. import kinematics
 from ..clips import RECORD_RATE_HZ, Clip, ClipError, ClipStore, check_clip, check_name, now_text, plan_approach, plan_play, trim_still
 from ..config import Config
 from ..driver.base import Joints6, Pose6
@@ -30,6 +31,7 @@ STILL_RAD_PER_S = 0.01  # joints slower than this count as still
 STILL_FOR_S = 0.15
 SETTLE_TIMEOUT_S = 5.0
 START_DRIFT_RAD = 1e-3  # the arm may drift this far while a plan is made
+PATH_POINTS = 300  # most points of the planned tool path sent to the window
 
 
 # Recording
@@ -182,6 +184,7 @@ class ClipPlayer:
         self._approach: list[Joints6] = []
         self._play: list[Joints6] = []
         self._index = 0
+        self.path: list[tuple[float, float, float]] = []
 
     @property
     def active(self) -> bool:
@@ -211,6 +214,7 @@ class ClipPlayer:
         self._generation += 1
         self.state = PlayState.IDLE
         self._approach, self._play, self._index = [], [], 0
+        self.path = []
 
     def stop(self, reason: str) -> bool:
         """Stop and hold, without latching. Returns False if nothing was playing."""
@@ -263,6 +267,7 @@ class ClipPlayer:
             "slowed_by": self.slowed_by,
             "elapsed": round(self._index * dt, 2),
             "seconds": round(len(queue) * dt, 2),
+            "path": self.path,
         }
 
     def text(self) -> str:
@@ -296,6 +301,7 @@ class ClipPlayer:
                     here, play.start, self._gate.new_joint_path(),
                     self._config.limits.approach_speed, self._config.limits.max_speed, cancelled,
                 )
+                path = self._tool_path([here, *approach, *play.setpoints])
                 with self._lock:
                     if cancelled():
                         return
@@ -307,6 +313,7 @@ class ClipPlayer:
                     self.speed = play.speed
                     self.slowed_by = play.slowed_by
                     self._approach, self._play, self._index = approach, play.setpoints, 0
+                    self.path = path
                     self.state = PlayState.APPROACH
                     if approach:
                         self._report(f'Moving slowly to the start of "{name}"')
@@ -324,6 +331,17 @@ class ClipPlayer:
                 if not cancelled():
                     self.cancel()
             self._report(f"Error: could not prepare \"{name}\": {e}")
+
+    def _tool_path(self, setpoints: list[Joints6]) -> list[tuple[float, float, float]]:
+        """Where the tool will go, thinned to at most PATH_POINTS, in millimetre-rounded metres."""
+        if not setpoints:
+            return []
+        stride = max(1, -(-len(setpoints) // PATH_POINTS))  # rounded up
+        picked = setpoints[::stride]
+        if picked[-1] is not setpoints[-1]:
+            picked.append(setpoints[-1])
+        tcp = self._config.tool.tcp_offset
+        return [tuple(round(v, 4) for v in kinematics.position(q, tcp)) for q in picked]  # type: ignore[misc]
 
     def _wait_still(self, cancelled: Callable[[], bool]) -> Joints6:
         deadline = time.monotonic() + SETTLE_TIMEOUT_S

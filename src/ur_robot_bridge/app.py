@@ -92,7 +92,13 @@ def _prepare(args) -> tuple[Bridge, str, object]:
         driver = URDriver(address, watchdog_s=watchdog_period(config.limits.max_speed, config.limits.max_accel))
         driver_name = f"{'URSim' if config.robot.target == 'sim' else 'robot'} at {address}"
 
-    bridge = Bridge(config, driver)
+    gripper = None
+    if config.gripper.enabled:
+        from .gripper import MODELS, FakeGripper, RobotiqGripper
+
+        model = MODELS[config.gripper.model]
+        gripper = FakeGripper(model) if args.fake else RobotiqGripper(config.robot.address, model)
+    bridge = Bridge(config, driver, gripper=gripper)
     try:
         bridge.start()
     except (MotionRefused, DriverError) as e:

@@ -11,16 +11,20 @@ All positions are TCP positions in metres in the robot base frame.
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from enum import Enum
 from typing import NoReturn
 
 from . import kinematics
-from .config import Config, LimitsConfig
+from .config import Config, GripperConfig, LimitsConfig
 from .driver.base import DriverError, Joints6, RobotDriver
+from .gripper import GripperDevice, GripperMove
 from .rotation import Quat, angle_between, angular_velocity, conj, mul, quat_from_rotvec, rotvec_from_quat
 from .vec import Vec3, add, dist, is_finite, norm, scale, sub
+
+log = logging.getLogger(__name__)
 
 TCP_POSITION_TOLERANCE = 1e-3  # m
 TCP_ROTATION_TOLERANCE = 1e-3  # rad
@@ -99,15 +103,33 @@ class Limiter:
         return TargetCheck(Verdict.FOLLOW, clamped_point, clamped)
 
 
+def braking_speed(d: float, accel: float, dt: float) -> float:
+    """The fastest speed from which steps of dt, slowing by accel * dt each, stop within d."""
+    if d <= 0.0:
+        return 0.0
+    delta = accel * dt
+    # The closed form below can overrun by up to delta * dt / 8. Take that off first.
+    d_safe = max(0.0, d - delta * dt / 8)
+    k = (-1.0 + math.sqrt(1.0 + 8.0 * d_safe / (delta * dt))) / 2.0
+    return min(k * delta, d / dt)
+
+
 class MotionProfile:
     """Moves a setpoint toward a goal with capped speed and acceleration.
 
     Speed is also capped by the stopping distance, so the setpoint slows down
     to arrive at the goal instead of overshooting it.
+
+    With bounds, the setpoint never leaves the box, even when the goal stops
+    at a face while the setpoint is still moving toward it. Each axis keeps
+    its speed toward a face low enough to stop before reaching it, using an
+    equal share of the acceleration cap, so all three axes can brake at once
+    in a corner and the total still stays under the cap.
     """
 
-    def __init__(self, max_accel: float) -> None:
+    def __init__(self, max_accel: float, bounds: tuple[Vec3, Vec3] | None = None) -> None:
         self.max_accel = max_accel
+        self.bounds = bounds
         self.position: Vec3 = (0.0, 0.0, 0.0)
         self.velocity: Vec3 = (0.0, 0.0, 0.0)
 
@@ -123,14 +145,37 @@ class MotionProfile:
             desired = scale(to_goal, speed / d)
         else:
             desired = (0.0, 0.0, 0.0)
-        dv = sub(desired, self.velocity)
-        dv_len = norm(dv)
         dv_max = self.max_accel * dt
-        if dv_len > dv_max:
-            dv = scale(dv, dv_max / dv_len)
-        self.velocity = add(self.velocity, dv)
+        if self.bounds is None:
+            dv = sub(desired, self.velocity)
+            dv_len = norm(dv)
+            if dv_len > dv_max:
+                dv = scale(dv, dv_max / dv_len)
+            self.velocity = add(self.velocity, dv)
+        else:
+            self.velocity = self._bounded_velocity(desired, dv_max, dt)
         self.position = add(self.position, scale(self.velocity, dt))
         return self.position
+
+    def _bounded_velocity(self, desired: Vec3, dv_max: float, dt: float) -> Vec3:
+        lo, hi = self.bounds  # type: ignore[misc]
+        a_axis = self.max_accel / math.sqrt(3.0)
+        # Per axis, the allowed velocities: slow enough to stop before either face.
+        env = [
+            (-braking_speed(p - l, a_axis, dt), braking_speed(h - p, a_axis, dt))
+            for p, l, h in zip(self.position, lo, hi)
+        ]
+        # First the braking that must happen now, which is at most a_axis * dt per axis.
+        base = tuple(min(max(v, e[0]), e[1]) for v, e in zip(self.velocity, env))
+        budget = max(0.0, dv_max - norm(sub(base, self.velocity)))
+        # Then move toward the desired velocity with what is left. Both ends lie
+        # inside the allowed velocities, and so does every point between them.
+        want = tuple(min(max(v, e[0]), e[1]) for v, e in zip(desired, env))
+        free = sub(want, base)
+        free_len = norm(free)
+        if free_len > budget:
+            free = scale(free, budget / free_len)
+        return add(base, free)
 
 
 class OrientationProfile:
@@ -538,3 +583,43 @@ class MotionGate:
 
 def _fmt(values: tuple[float, ...]) -> str:
     return "[" + ", ".join(f"{v:.4f}" for v in values) + "]"
+
+
+class GripperGate:
+    """The only path to gripper moves. Holds them to the configured caps.
+
+    Messages give the opening, speed and force as 0 to 1. The opening is 0 open
+    and 1 closed. Speed and force run from the gripper's lowest setting to the
+    configured cap, so 1 never means more than the config allows.
+    """
+
+    def __init__(self, device: GripperDevice, config: GripperConfig) -> None:
+        self.device = device
+        self._cfg = config
+        self.clamped = 0
+
+    def move(self, closed: float, speed: float = 1.0, force: float = 1.0) -> GripperMove:
+        values = (closed, speed, force)
+        if not all(math.isfinite(v) for v in values):
+            raise MotionRefused("Gripper values must be finite numbers")
+        held = tuple(min(1.0, max(0.0, v)) for v in values)
+        if held != values:
+            self.clamped += 1
+        m = self.device.model
+        move = GripperMove(
+            closed=held[0],
+            speed=m.min_speed + held[1] * (self._cfg.max_speed - m.min_speed),
+            force=m.min_force + held[2] * (self._cfg.max_force - m.min_force),
+        )
+        self.device.send_move(move)
+        return move
+
+    def hold(self) -> None:
+        """Stop the fingers where they are, keeping any grip. Never raises."""
+        try:
+            self.device.send_hold()
+        except Exception:
+            log.exception("Could not hold the gripper")
+
+    def activate(self) -> None:
+        self.device.send_activate()

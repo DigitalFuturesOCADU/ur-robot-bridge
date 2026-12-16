@@ -6,6 +6,8 @@ with an `address` and an `args` array, for example
 
 Targets arrive as 0 to 1 values on each axis of the workspace box. They stay
 normalized here and are converted to metres in one place, `Workspace.from_normalized`.
+Tool angles arrive in degrees, which students find easiest, and become radians
+here, in `parse_command`. Nothing past this module sees degrees.
 """
 
 from __future__ import annotations
@@ -35,6 +37,8 @@ class Message:
 @dataclass(frozen=True)
 class Target:
     normalized: tuple[float, float, float]
+    # (yaw, tilt_x, tilt_y) in radians from the config orientation, or None for the config orientation.
+    angles: tuple[float, float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -63,16 +67,33 @@ class Resume:
     pass
 
 
-Command = Union[Target, Pose, ClipPlay, ClipStop, Stop, Resume]
+@dataclass(frozen=True)
+class Gripper:
+    """Close the gripper to an amount, 0 open and 1 closed. Speed and force are
+    0 to 1 of the configured caps."""
+
+    closed: float
+    speed: float = 1.0
+    force: float = 1.0
+
+
+Command = Union[Target, Pose, ClipPlay, ClipStop, Stop, Resume, Gripper]
 
 
 def parse_command(msg: Message) -> Command:
     a = msg.args
     match msg.address:
         case "/target":
-            if len(a) != 3:
-                raise MessageError("/target needs 3 numbers: x y z, each 0 to 1")
-            return Target(tuple(_number(v, "/target") for v in a))  # type: ignore[arg-type]
+            if len(a) not in (3, 4, 6):
+                raise MessageError(
+                    "/target needs x y z (each 0 to 1), then optionally yaw, or yaw tilt_x tilt_y, in degrees"
+                )
+            values = [_number(v, "/target") for v in a]
+            angles = None
+            if len(values) > 3:
+                degrees = values[3:] + [0.0] * (6 - len(values))
+                angles = tuple(math.radians(d) for d in degrees)
+            return Target(tuple(values[:3]), angles)  # type: ignore[arg-type]
         case "/pose":
             if len(a) != 1:
                 raise MessageError("/pose needs 1 argument: the pose name")
@@ -87,6 +108,15 @@ def parse_command(msg: Message) -> Command:
         case "/clip/stop":
             _no_args(msg)
             return ClipStop()
+        case "/gripper":
+            if not 1 <= len(a) <= 3:
+                raise MessageError("/gripper needs an amount, 0 open to 1 closed, then optionally speed and force, each 0 to 1")
+            return Gripper(*(_number(v, "/gripper") for v in a))
+        case "/gripper/open" | "/gripper/close":
+            if len(a) > 2:
+                raise MessageError(f"{msg.address} takes optional speed and force, each 0 to 1")
+            closed = 1.0 if msg.address == "/gripper/close" else 0.0
+            return Gripper(closed, *(_number(v, msg.address) for v in a))
         case "/stop":
             _no_args(msg)
             return Stop()
@@ -124,9 +154,13 @@ def to_json(msg: Message) -> str:
 # Outgoing messages
 
 
-def state_message(normalized: tuple[float, float, float], mode: str, busy: bool) -> Message:
+def state_message(
+    normalized: tuple[float, float, float], mode: str, busy: bool, angles: tuple[float, float, float] | None = None
+) -> Message:
+    """Tool position (0 to 1), mode, busy, then the tool's yaw, tilt_x and tilt_y in degrees."""
     x, y, z = (round(v, 5) for v in normalized)
-    return Message("/state", (x, y, z, mode, int(busy)))
+    yaw, tx, ty = (round(math.degrees(v), 2) + 0.0 for v in (angles or (0.0, 0.0, 0.0)))  # + 0.0 drops -0.0
+    return Message("/state", (x, y, z, mode, int(busy), yaw, tx, ty))
 
 
 def status_message(text: str) -> Message:
@@ -157,3 +191,8 @@ def _name(v: Any, address: str) -> str:
 def _no_args(msg: Message) -> None:
     if msg.args:
         raise MessageError(f"{msg.address} takes no arguments")
+
+
+def gripper_message(closed: float, holding: bool, moving: bool, ready: bool) -> Message:
+    """Opening (0 open, 1 closed), holding an object, moving, ready for moves."""
+    return Message("/gripper/state", (round(closed, 3), int(holding), int(moving), int(ready)))

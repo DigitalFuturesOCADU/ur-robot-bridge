@@ -8,8 +8,6 @@ const $ = (id) => document.getElementById(id);
 let lastReceived = null;
 let lastPollTime = null;
 let rate = 0;
-let lastClamped = 0;
-let clampedUntil = 0;
 let filterTouched = 0;
 let failures = 0;
 
@@ -43,6 +41,43 @@ document.addEventListener("keydown", (e) => {
     control("/api/stop");
   }
 });
+
+// Gripper
+
+$("grip-open").addEventListener("click", () => control("/api/gripper", { closed: 0 }));
+$("grip-close").addEventListener("click", () => control("/api/gripper", { closed: 1 }));
+$("grip-activate").addEventListener("click", () => control("/api/gripper/activate"));
+let gripTouched = 0;
+$("grip-to").addEventListener("input", () => {
+  gripTouched = performance.now();
+  setText("grip-to-value", `${$("grip-to").value}%`);
+});
+$("grip-to").addEventListener("change", () => {
+  gripTouched = performance.now();
+  control("/api/gripper", { closed: Number($("grip-to").value) / 100 });
+});
+
+function renderGripper(s) {
+  const g = s.gripper;
+  $("gripper-card").hidden = !g;
+  if (!g) return;
+  setText("gripper-model", g.model);
+  setText("gripper-text", g.text);
+  setText("grip-speed", `${Math.round(g.max_speed * 1000)} mm/s`);
+  setText("grip-force", `${Math.round(g.max_force)} N`);
+  const ready = g.found && g.active && !g.fault;
+  $("grip-fill").style.width = `${g.found ? g.closed * 100 : 0}%`;
+  $("grip-goal").style.left = `calc(${g.requested * 100}% - 1px)`;
+  setText("grip-amount", g.found ? `${Math.round(g.closed * 100)}% closed` : "");
+  for (const id of ["grip-open", "grip-close", "grip-to"]) $(id).disabled = !ready;
+  const needsActivate = g.found && (!g.active || g.fault);
+  $("grip-activate").hidden = !needsActivate;
+  $("grip-activate-note").hidden = !needsActivate;
+  if (performance.now() - gripTouched > 1500) {
+    $("grip-to").value = Math.round(g.requested * 100);
+    setText("grip-to-value", `${Math.round(g.requested * 100)}%`);
+  }
+}
 
 // Clips
 
@@ -184,6 +219,7 @@ function render(s) {
 
   renderPosition(s);
   renderClips(s);
+  renderGripper(s);
 
   const now = performance.now();
   const received = s.messages.received;
@@ -202,10 +238,6 @@ function render(s) {
   setText("ignored", t.ignored);
   setText("errors", s.messages.errors);
   setText("reject-reason", t.last_reject_reason ? `Last rejected: ${t.last_reject_reason}` : "");
-  if (t.clamped !== lastClamped) {
-    lastClamped = t.clamped;
-    clampedUntil = now + 500;
-  }
 
   if (now - filterTouched > 1000) {
     $("min-cutoff").value = fromCutoff(s.filter.min_cutoff);
@@ -229,43 +261,33 @@ function render(s) {
   }
 }
 
-function renderPosition(s) {
-  const dot = $("map-dot");
-  const ws = s.workspace;
-  // Fit the box into the map, keeping its proportions. Screen up is +y.
-  const w = ws.max[0] - ws.min[0];
-  const h = ws.max[1] - ws.min[1];
-  const scale = Math.min(160 / w, 100 / h);
-  const bw = w * scale;
-  const bh = h * scale;
-  const bx = 100 - bw / 2;
-  const by = 70 - bh / 2;
-  const box = $("map-box");
-  box.setAttribute("x", bx);
-  box.setAttribute("y", by);
-  box.setAttribute("width", bw);
-  box.setAttribute("height", bh);
-  // The base is at the origin. Say which side of the box it is on.
-  const midY = (ws.min[1] + ws.max[1]) / 2;
-  $("map-base").setAttribute("y", midY < 0 ? 12 : 158);
+function angleText(a) {
+  if (!a) return "";
+  const d = (r) => `${Math.round((r * 180) / Math.PI)}°`;
+  return `   yaw ${d(a[0])}  tilt ${d(a[1])}, ${d(a[2])}`;
+}
 
+function renderPosition(s) {
+  View3D.update(s);
   if (!s.position || !s.normalized) {
-    dot.setAttribute("visibility", "hidden");
-    setText("position", "Position not available");
+    setText("position", "Tool position not available");
     setText("normalized", "");
-    $("z-fill").style.height = "0";
-    return;
+  } else {
+    const [x, y, z] = s.position;
+    const [nx, ny, nz] = s.normalized;
+    setText("position", `Tool   x ${mm(x)}  y ${mm(y)}  z ${mm(z)}${angleText(s.angles)}`);
+    setText("normalized", `normalized ${nx.toFixed(2)}, ${ny.toFixed(2)}, ${nz.toFixed(2)}`);
   }
-  const [nx, ny, nz] = s.normalized;
-  const clamp = (v) => Math.max(0, Math.min(1, v));
-  dot.setAttribute("visibility", "visible");
-  dot.setAttribute("cx", bx + clamp(nx) * bw);
-  dot.setAttribute("cy", by + (1 - clamp(ny)) * bh);
-  dot.classList.toggle("clamped", performance.now() < clampedUntil);
-  $("z-fill").style.height = `${clamp(nz) * 100}%`;
-  const [x, y, z] = s.position;
-  setText("position", `x ${mm(x)}  y ${mm(y)}  z ${mm(z)}`);
-  setText("normalized", `normalized ${nx.toFixed(2)}, ${ny.toFixed(2)}, ${nz.toFixed(2)}`);
+  const t = s.target;
+  let text = "Target -";
+  if (t && t.age < 5) {
+    const p = t.accepted || t.requested;
+    text = `Target x ${mm(p[0])}  y ${mm(p[1])}  z ${mm(p[2])}${angleText(t.angles)}`;
+    const anglesHeld = t.angles_requested.some((a, i) => Math.abs(a - t.angles[i]) > 1e-4);
+    if (!t.accepted) text += "  rejected";
+    else if (Math.hypot(t.requested[0] - p[0], t.requested[1] - p[1], t.requested[2] - p[2]) > 0.001 || anglesHeld) text += "  clamped";
+  }
+  setText("target-readout", text);
 }
 
 async function poll() {

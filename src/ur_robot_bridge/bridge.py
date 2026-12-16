@@ -19,24 +19,29 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .clips import ClipError, ClipStore, check_name
+from . import kinematics
 from .config import Config
 from .driver.base import RobotDriver
-from .limits import MotionGate, MotionRefused
+from .limits import GripperGate, MotionGate, MotionRefused
+from .gripper import GripperDevice, describe
 from .messages import (
     ClipPlay,
     ClipStop,
+    Gripper,
     Message,
     MessageError,
     Pose,
     Resume,
     Stop,
     Target,
+    gripper_message,
     parse_command,
     state_message,
     status_message,
 )
 from .modes.clips import ClipPlayer, Recorder, clip_from_recording, pose_clip
 from .modes.follow import FollowMode, FollowState
+from .rotation import Quat, matrix, quat_from_rotvec, tool_angles, tool_orientation
 
 log = logging.getLogger(__name__)
 
@@ -44,12 +49,21 @@ REPEAT_STATUS_AFTER_S = 1.0
 
 
 class Bridge:
-    def __init__(self, config: Config, driver: RobotDriver, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        config: Config,
+        driver: RobotDriver,
+        clock: Callable[[], float] = time.monotonic,
+        gripper: GripperDevice | None = None,
+    ) -> None:
         self.config = config
         self._driver = driver
         self._clock = clock
         self._lock = threading.RLock()
         self.gate = MotionGate(driver, config)
+        self.gripper = GripperGate(gripper, config.gripper) if gripper is not None else None
+        self._was_halted = False
+        self._ticks = 0
         self.follow = FollowMode(self.gate, config)
         self.store = ClipStore(config.clips.folder)
         self.recorder = Recorder(self.gate, config, self.store)
@@ -66,6 +80,8 @@ class Bridge:
         """Connect to the robot and start the servo loop."""
         with self._lock:
             self.gate.connect()
+        if self.gripper is not None:
+            self.gripper.device.start()
         if run_loop:
             self._loop = ServoLoop(self, self.config.servo.dt)
             self._loop.start()
@@ -79,6 +95,8 @@ class Bridge:
             self._loop = None
         with self._lock:
             self.gate.shutdown()
+        if self.gripper is not None:
+            self.gripper.device.close()
 
     # Messages
 
@@ -93,12 +111,12 @@ class Bridge:
 
         with self._lock:
             match cmd:
-                case Target(normalized):
+                case Target(normalized, angles):
                     if self.player.active or self._freedrive_recording():
                         self.follow.stats.ignored += 1  # another mode has the arm
                         return None
                     point = self.follow.workspace.from_normalized(normalized)
-                    self.follow.on_target(point, self._clock())
+                    self.follow.on_target(point, self._clock(), angles)
                     return None
                 case Stop():
                     self._stop_all("Stop message")
@@ -113,6 +131,8 @@ class Bridge:
                     return self._play(name, speed, pose_only=False)
                 case Pose(name):
                     return self._play(name, 1.0, pose_only=True)
+                case Gripper(closed, speed, force):
+                    return self._gripper_move(closed, speed, force, from_window=False)
         return None
 
     def stop(self, reason: str = "Stop button") -> None:
@@ -120,8 +140,11 @@ class Bridge:
             self._stop_all(reason)
 
     def _stop_all(self, reason: str) -> None:
-        """Stop and latch, whatever is moving the arm. Freedrive ends too."""
+        """Stop and latch, whatever is moving the arm. Freedrive ends too.
+        A gripper move in progress stops where it is, keeping any grip."""
         self.follow.stop(reason)
+        if self.gripper is not None:
+            self.gripper.hold()
         self.player.cancel()
         if self.recorder.active:
             self.recorder.discard()
@@ -241,6 +264,61 @@ class Bridge:
             self.player.tick()
             self.recorder.tick()
             self.gate.keepalive()
+            if self.gripper is not None:
+                self._hold_gripper_when_the_arm_halts()
+
+    def _hold_gripper_when_the_arm_halts(self) -> None:
+        """The gate latches by itself while moving. A protective stop or lost
+        connection while idle is seen here, about 25 times a second."""
+        self._ticks += 1
+        halted = self.gate.latched
+        if not halted and self._ticks % 10 == 0:
+            try:
+                halted = not self._driver.state().can_move
+            except Exception:
+                halted = True
+        elif not halted:
+            halted = self._was_halted
+        if halted and not self._was_halted:
+            self.gripper.hold()  # type: ignore[union-attr]
+        self._was_halted = halted
+
+    # Gripper
+
+    def gripper_move(self, closed: float, speed: float = 1.0, force: float = 1.0) -> str:
+        """From the window. Works while the arm is stopped, so a grip can be released."""
+        with self._lock:
+            reply = self._gripper_move(closed, speed, force, from_window=True)
+        return str(reply.args[0])
+
+    def gripper_activate(self) -> str:
+        if self.gripper is None:
+            return "Error: no gripper is set up for this arm"
+        self.gripper.activate()
+        self._event("Activating the gripper")
+        return "Activating the gripper"
+
+    def _gripper_move(self, closed: float, speed: float, force: float, *, from_window: bool) -> Message:
+        if self.gripper is None:
+            return status_message("Error: no gripper is set up for this arm. See [gripper] in the config.")
+        if self.gate.latched and not from_window:
+            return status_message("Gripper message ignored while stopped. Send /resume to continue.")
+        state = self.gripper.device.state()
+        if not (state.found and state.active):
+            return status_message(f"Gripper not ready: {describe(state)}")
+        try:
+            move = self.gripper.move(closed, speed, force)
+        except MotionRefused as e:
+            return status_message(f"Error: {e}")
+        return status_message(f"Gripper to {move.closed:.2f} at {move.speed * 1000:.0f} mm/s, {move.force:.0f} N")
+
+    def gripper_state_message(self) -> Message | None:
+        if self.gripper is None:
+            return None
+        s = self.gripper.device.state()
+        if not s.found:
+            return None
+        return gripper_message(s.closed, s.holding, s.moving, s.active and not s.fault)
 
     def fault(self, error: BaseException) -> None:
         """Something failed in the servo loop. Stop first, then report."""
@@ -256,10 +334,21 @@ class Bridge:
             robot = self._driver.state()
             position = None
             normalized = None
+            pose = None
+            arm = None
+            angles = None
+            axes = None
             if robot.connected:
                 try:
-                    position = self.gate.actual_position()
+                    pose = self.gate.actual_pose()
+                    position = tuple(pose[:3])
                     normalized = self.follow.workspace.to_normalized(position)
+                    base = quat_from_rotvec(self.config.tool.orientation)
+                    here = quat_from_rotvec(tuple(pose[3:]))
+                    angles = [round(v, 4) for v in tool_angles(base, here)]
+                    axes = _axes(here)
+                    q = self.gate.actual_joints()
+                    arm = [[round(v, 4) for v in p] for p in kinematics.chain(q, self.config.tool.tcp_offset)]
                 except Exception:
                     pass
             stats = self.follow.stats
@@ -277,8 +366,19 @@ class Bridge:
                 "mode": self.mode,
                 "status_text": self._status_text(),
                 "busy": self.follow.state is FollowState.APPROACH or self.player.active,
-                "workspace": {"min": list(self.config.limits.box_min), "max": list(self.config.limits.box_max)},
+                "workspace": {
+                    "min": list(self.config.limits.box_min),
+                    "max": list(self.config.limits.box_max),
+                    "table_z": self.config.limits.table_z,
+                },
                 "position": position,
+                "pose": pose,
+                "angles": angles,
+                "axes": axes,
+                "angle_limits": {"yaw": self.config.limits.max_yaw, "tilt": self.config.limits.max_tilt},
+                "arm": arm,
+                "gripper": self._gripper_info(),
+                "target": self._target_info(),
                 "normalized": normalized,
                 "latched": self.gate.latched,
                 "latch_reason": self.gate.latch_reason,
@@ -306,6 +406,44 @@ class Bridge:
                     "recording": self.recorder.status(),
                 },
             }
+
+    def _gripper_info(self) -> dict[str, Any] | None:
+        if self.gripper is None:
+            return None
+        s = self.gripper.device.state()
+        cfg = self.config.gripper
+        return {
+            "model": cfg.model,
+            "connected": s.connected,
+            "found": s.found,
+            "active": s.active,
+            "moving": s.moving,
+            "holding": s.holding,
+            "closed": round(s.closed, 3),
+            "requested": round(s.requested, 3),
+            "fault": s.fault,
+            "text": describe(s),
+            "max_speed": cfg.max_speed,
+            "max_force": cfg.max_force,
+        }
+
+    def _target_info(self) -> dict[str, Any] | None:
+        """The latest target as sent and as accepted, and the filtered goal, for the window."""
+        last = self.follow.last_target
+        if last is None:
+            return None
+        requested, accepted, t = last
+        goal = self.follow.goal
+        sent_angles, used_angles = self.follow.last_angles
+        return {
+            "angles_requested": [round(v, 4) for v in sent_angles],
+            "angles": [round(v, 4) for v in used_angles],
+            "axes": _axes(tool_orientation(quat_from_rotvec(self.config.tool.orientation), *used_angles)),
+            "requested": [round(v, 4) for v in requested],
+            "accepted": [round(v, 4) for v in accepted] if accepted else None,
+            "goal": [round(v, 4) for v in goal] if goal else None,
+            "age": round(max(0.0, self._clock() - t), 2),
+        }
 
     def _status_text(self) -> str:
         if self.gate.latched:
@@ -335,7 +473,7 @@ class Bridge:
         snap = snap or self.snapshot()
         if snap["normalized"] is None:
             return None
-        return state_message(snap["normalized"], snap["mode"], snap["busy"])
+        return state_message(snap["normalized"], snap["mode"], snap["busy"], snap.get("angles"))
 
     def status_updates(self, snap: dict[str, Any] | None = None) -> list[Message]:
         """Status messages for anything that changed since the last call."""
@@ -419,3 +557,9 @@ _MODE_TEXT = {
     "approach": "Moving slowly to the first target",
     "follow": "Following",
 }
+
+
+def _axes(q: Quat) -> dict[str, list[float]]:
+    """The tool's x axis and pointing (z) axis in the base frame, for drawing."""
+    m = matrix(q)
+    return {"x": [round(m[i][0], 4) for i in range(3)], "z": [round(m[i][2], 4) for i in range(3)]}

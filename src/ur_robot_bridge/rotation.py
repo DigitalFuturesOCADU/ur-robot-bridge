@@ -69,6 +69,35 @@ def slerp(a: Quat, b: Quat, t: float) -> Quat:
     return _normalize(tuple(sa * x + sb * y for x, y in zip(a, b)))  # type: ignore[arg-type]
 
 
+# Tool angles: turn (yaw) around the vertical, then tilt about the base x and y
+# axes, both applied to a base orientation such as the config's tool pointing down.
+
+
+def tool_orientation(base: Quat, yaw: float, tilt_x: float, tilt_y: float) -> Quat:
+    """The base orientation turned by yaw about base z, then tilted about base y and x."""
+    q = mul(quat_from_rotvec((0.0, 0.0, yaw)), base)
+    q = mul(quat_from_rotvec((0.0, tilt_y, 0.0)), q)
+    return _normalize(mul(quat_from_rotvec((tilt_x, 0.0, 0.0)), q))
+
+
+def tool_angles(base: Quat, q: Quat) -> Vec3:
+    """(yaw, tilt_x, tilt_y) in radians that tool_orientation turns base into q."""
+    m = matrix(mul(q, conj(base)))  # = Rx(tilt_x) Ry(tilt_y) Rz(yaw)
+    tilt_y = math.asin(max(-1.0, min(1.0, m[0][2])))
+    tilt_x = math.atan2(-m[1][2], m[2][2])
+    yaw = math.atan2(-m[0][1], m[0][0])
+    return (yaw, tilt_x, tilt_y)
+
+
+def matrix(q: Quat) -> list[list[float]]:
+    w, x, y, z = _normalize(q)
+    return [
+        [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+        [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+        [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
+    ]
+
+
 def _normalize(q: Quat) -> Quat:
     n = math.sqrt(sum(x * x for x in q))
     return (q[0] / n, q[1] / n, q[2] / n, q[3] / n)

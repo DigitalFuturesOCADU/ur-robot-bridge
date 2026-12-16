@@ -57,6 +57,10 @@ uv run ur-robot-bridge --config config/arm-a.example.toml --fake --no-window   #
 
 Only one bridge runs per laptop. A second one explains why it will not start.
 
+Tool angle: add degrees after x y z. `/target 0.5 0.5 0.3 45` turns the tool 45° around the vertical, and `/target 0.5 0.5 0.3 45 10 -15` also tilts it 10° about x and -15° about y. Leave them out to keep the tool in its configured orientation. Yaw is held to 90° and tilt to 30° either way unless the config says otherwise.
+
+Gripper: `/gripper/open`, `/gripper/close`, or `/gripper 0.4` to close it 40%. Optional speed and force follow, each 0 to 1 of the config's caps, as in `/gripper/close 0.3 0.5`. The bridge sends `/gripper/state amount holding moving ready`. Senders are ignored while the arm is stopped. The window's Gripper card works at any time. Activate the gripper from the window or the pendant after power-up.
+
 Clips: in the window's Clips card, type a name, press Record by hand (freedrive) or Record from targets, then Save. Save pose keeps where the arm is now. Senders play clips with `/clip/play wave 0.5` and go to poses with `/pose home`. Files go in `~/Documents/ur-robot-bridge/clips/<arm name>` unless the config's `[clips]` section says otherwise.
 
 ### URSim

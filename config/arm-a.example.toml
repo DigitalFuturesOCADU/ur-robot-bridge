@@ -30,6 +30,8 @@ max_angular_speed = 0.3  # rad/s, how fast the tool may turn toward the fixed or
 max_angular_accel = 1.0  # rad/s^2
 max_joint_speed = 0.5    # rad/s, each joint, when playing clips
 max_joint_accel = 1.0    # rad/s^2, each joint, when playing clips
+max_yaw = 1.5708         # rad, 90 degrees: how far /target may turn the tool either way
+max_tilt = 0.5236        # rad, 30 degrees: how far /target may tilt the tool about x or y
 
 [filter]
 min_cutoff = 1.0
@@ -51,6 +53,14 @@ http = 8765
 # this file's folder. Default: ~/Documents/ur-robot-bridge/clips/<robot name>
 # folder = "clips"
 max_seconds = 60          # longest recording
+
+[gripper]
+# A Robotiq gripper, driven through the Robotiq Grippers URCap on the robot
+# (port 63352). Messages ask for speed and force as 0 to 1 of these caps.
+enabled = true
+model = "2F-140"
+max_speed = 0.1          # m/s, finger closing speed (the 2F-140 goes 0.03 to 0.25)
+max_force = 40.0         # N, grip force (the 2F-140 goes 10 to 125)
 
 [network]
 bind = "127.0.0.1"

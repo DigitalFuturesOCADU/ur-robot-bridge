@@ -1,3 +1,5 @@
+import math
+
 import pytest
 
 from ur_robot_bridge.driver.fake import FakeDriver
@@ -186,3 +188,75 @@ def test_tool_turns_slowly_to_the_configured_orientation():
     goal = quat_from_rotvec(rig.config.tool.orientation)
     assert angle_between(quat_from_rotvec(rig.driver.tcp_pose()[3:]), goal) < 1e-3
     assert not rig.gate.latched
+
+
+def test_target_pushed_past_a_face_slides_along_it_without_stopping():
+    from .test_bridge import make_bridge
+    from ur_robot_bridge.messages import Message
+
+    bridge, driver, clock = make_bridge()
+    dt = bridge.config.servo.dt
+    nxt, i = 0.0, 0
+    while clock.t < 15:
+        if clock.t >= nxt:  # sweeps out past +x, then slides along that face
+            n = (min(1.3, 0.5 + i * 0.004), 0.3 + 0.4 * max(0.0, min(1.0, (i - 200) / 400)), 0.8)
+            bridge.handle(Message("/target", n))
+            i += 1
+            nxt += 1 / 60
+        bridge.tick()
+        clock.t += dt
+    assert not bridge.gate.latched, bridge.gate.latch_reason
+    assert max(p[0] for p in driver.setpoints) <= 0.4
+    assert abs(driver.tcp_pose()[0] - 0.4) < 1e-3
+
+
+def _turn_to(angles_deg, seconds=8.0):
+    from .test_bridge import make_bridge
+    from ur_robot_bridge.messages import Message
+
+    bridge, driver, clock = make_bridge()
+    dt = bridge.config.servo.dt
+    nxt = 0.0
+    while clock.t < seconds:
+        if clock.t >= nxt:
+            bridge.handle(Message("/target", (0.5, 0.5, 0.5, *angles_deg)))
+            nxt += 1 / 30
+        bridge.tick()
+        clock.t += dt
+    return bridge, driver
+
+
+def test_tool_turns_and_tilts_to_the_angles_sent_in_degrees():
+    from ur_robot_bridge.rotation import quat_from_rotvec, tool_angles
+
+    bridge, driver = _turn_to((60, 10, -15))
+    assert not bridge.gate.latched, bridge.gate.latch_reason
+    base = quat_from_rotvec(bridge.config.tool.orientation)
+    got = tool_angles(base, quat_from_rotvec(driver.tcp_pose()[3:]))
+    assert [math.degrees(a) for a in got] == pytest.approx([60, 10, -15], abs=0.05)
+    assert bridge.snapshot()["angles"] == pytest.approx([math.radians(a) for a in (60, 10, -15)], abs=1e-3)
+    assert bridge.state_message().args[5:] == pytest.approx((60, 10, -15), abs=0.05)
+
+
+def test_angles_past_the_limits_are_held_to_them_and_counted_as_clamped():
+    from ur_robot_bridge.rotation import quat_from_rotvec, tool_angles
+
+    bridge, driver = _turn_to((170, -80, 0))
+    lim = bridge.config.limits
+    base = quat_from_rotvec(bridge.config.tool.orientation)
+    yaw, tx, ty = tool_angles(base, quat_from_rotvec(driver.tcp_pose()[3:]))
+    assert yaw == pytest.approx(lim.max_yaw, abs=1e-3) and tx == pytest.approx(-lim.max_tilt, abs=1e-3)
+    assert bridge.follow.stats.clamped > 0
+    t = bridge.snapshot()["target"]
+    assert t["angles_requested"][0] == pytest.approx(math.radians(170), abs=1e-3)
+    assert t["angles"][0] == pytest.approx(lim.max_yaw, abs=1e-3)
+
+
+def test_turns_stay_under_the_angular_caps():
+    from ur_robot_bridge.rotation import angle_between, quat_from_rotvec
+
+    bridge, driver = _turn_to((-90, 30, 30), seconds=10)
+    dt = bridge.config.servo.dt
+    qs = [quat_from_rotvec(p[3:]) for p in driver.setpoints]
+    speeds = [angle_between(a, b) / dt for a, b in zip(qs, qs[1:])]
+    assert max(speeds) <= bridge.config.limits.max_angular_speed * (1 + 1e-6)

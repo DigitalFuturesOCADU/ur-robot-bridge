@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The simulator: URSim with UR Robot Bridge</title>
+<link rel="icon" href="assets/img/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-page="simulator">
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="index.html">UR Robot Bridge</a>
+    <button class="menu-button" type="button" aria-expanded="false">Menu</button>
+    <nav aria-label="Site">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="simulator.html" aria-current="page">Simulator</a>
+      <a href="using.html">Using the bridge</a>
+      <a href="messages.html">Messages</a>
+      <a href="examples.html">Examples</a>
+      <a href="make.html">Make your own</a>
+      <a href="how-it-works.html">How it works</a>
+      <a href="animaquina.html">Animaquina</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+<nav class="toc"></nav>
+<main>
+<header class="hero">
+  <h1>The simulator</h1>
+  <p class="lede">URSim is Universal Robots' own simulator: the real robot controller and the real pendant, in a browser tab. The URSim kit starts it and sets it up for the bridge with one command.</p>
+  <p>The fake robot in the app goes wherever it is told. URSim behaves like the arm. It refuses points it cannot reach, stops at joint limits, and shows the same screens as the pendant in the lab. Test your piece on it before your first session on the arm.</p>
+  <figure class="framed">
+    <img src="assets/img/ursim-move-base.png" alt="URSim's pendant on the Move tab, with Feature set to Base, showing the arm, the tool position in millimetres and the six joint angles.">
+    <figcaption>URSim's pendant, in a browser tab. The same screens as the pendant on the arm.</figcaption>
+  </figure>
+  <p>Tick each step as you finish it. Your ticks are saved in this browser.</p>
+</header>
+
+<div class="part" id="part-setup">
+  <p class="eyebrow">Part 1</p>
+  <h2>Set it up, once</h2>
+  <p class="intro">About 20 minutes, most of it downloading. You need about 4 GB of free disk space.</p>
+
+  <section class="step" id="s-docker" data-title="Install Docker Desktop">
+    <div class="step-head"><span class="num"></span><h3>Install Docker Desktop</h3></div>
+    <p>URSim runs in Docker, a program that runs other programs in a box of their own. Download <a href="https://www.docker.com/products/docker-desktop/">Docker Desktop</a>, install it, and open it once. A free personal account is enough, or skip signing in.</p>
+    <div class="tabs" data-tabs>
+      <div class="tablist" role="tablist">
+        <button role="tab" data-os="mac" type="button">macOS</button>
+        <button role="tab" data-os="win" type="button">Windows</button>
+      </div>
+      <div class="tabpanel" role="tabpanel" data-os="mac">
+        <p>Pick the download for <strong>Apple silicon</strong>. URSim is built for Intel chips, so Docker runs it through a translation layer. It works, but starting takes a minute or two.</p>
+      </div>
+      <div class="tabpanel" role="tabpanel" data-os="win" hidden>
+        <p>Docker Desktop asks to turn on WSL 2 the first time. Say yes and restart if it asks.</p>
+      </div>
+    </div>
+    <p>Docker Desktop must be running whenever you use URSim. Its whale icon is in the menu bar on a Mac, and in the taskbar tray on Windows.</p>
+  </section>
+
+  <section class="step" id="s-kit" data-title="Get the URSim kit">
+    <div class="step-head"><span class="num"></span><h3>Get the URSim kit</h3></div>
+    <p><a class="button" href="downloads/ursim-kit.zip">Download ursim-kit.zip</a></p>
+    <p>Unzip it somewhere you will find again, such as your Documents folder. The kit is four small files:</p>
+    <div class="table-wrap"><table>
+      <tr><th>File</th><th>What it is</th></tr>
+      <tr><td><code>ursim.sh</code></td><td>The macOS script</td></tr>
+      <tr><td><code>ursim.cmd</code>, <code>ursim.ps1</code></td><td>The Windows script</td></tr>
+      <tr><td><code>ursim_helper.py</code></td><td>The part that runs inside Docker. Your computer does not need Python.</td></tr>
+      <tr><td><code>arm.toml</code></td><td>The bridge's settings for URSim</td></tr>
+    </table></div>
+  </section>
+
+  <section class="step" id="s-terminal" data-title="Open a terminal in the kit folder">
+    <div class="step-head"><span class="num"></span><h3>Open a terminal in the kit folder</h3></div>
+    <div class="tabs" data-tabs>
+      <div class="tablist" role="tablist">
+        <button role="tab" data-os="mac" type="button">macOS</button>
+        <button role="tab" data-os="win" type="button">Windows</button>
+      </div>
+      <div class="tabpanel" role="tabpanel" data-os="mac">
+        <p>In the Finder, right-click the <code>ursim-kit</code> folder and choose <span class="ui">New Terminal at Folder</span>. If that is missing, open Terminal, type <code>cd</code> and a space, drag the folder into the window, and press <kbd>Return</kbd>.</p>
+      </div>
+      <div class="tabpanel" role="tabpanel" data-os="win" hidden>
+        <p>Open the <code>ursim-kit</code> folder in File Explorer, right-click an empty part of the window, and choose <span class="ui">Open in Terminal</span>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="step" id="s-up" data-title="Start URSim">
+    <div class="step-head"><span class="num"></span><h3>Start URSim</h3></div>
+    <div class="tabs" data-tabs>
+      <div class="tablist" role="tablist">
+        <button role="tab" data-os="mac" type="button">macOS</button>
+        <button role="tab" data-os="win" type="button">Windows</button>
+      </div>
+      <div class="tabpanel" role="tabpanel" data-os="mac">
+        <div class="code"><pre>bash ursim.sh up</pre></div>
+      </div>
+      <div class="tabpanel" role="tabpanel" data-os="win" hidden>
+        <div class="code"><pre>.\ursim up</pre></div>
+      </div>
+    </div>
+    <p>The first time, it downloads URSim from Docker Hub, about 3 GB. Then it starts URSim and opens its pendant in your browser. Leave the terminal open. It says what it is doing, and it waits for you in the next step.</p>
+  </section>
+
+  <section class="step" id="s-confirm" data-title="Confirm the safety configuration">
+    <div class="step-head"><span class="num"></span><h3>Confirm the safety configuration</h3></div>
+    <p>The first time, the pendant shows the robot's safety limits and asks you to confirm them. A real arm asks the same after its safety settings change, so read the list before you confirm it. Then:</p>
+    <ol>
+      <li>Press <span class="ui">Confirm Safety Configuration</span> at the bottom of the window.</li>
+      <li>A Getting Started window comes next. Leave it, or press the <span class="ui">Move</span> tab at the top to get past it.</li>
+    </ol>
+    <figure class="framed">
+      <img src="assets/img/ursim-confirm-safety.png" alt="URSim's pendant showing the window Confirmation of applied Safety Configuration, with a table of limits such as tool speed 1.5 m/s and tool force 150 N, and a Confirm Safety Configuration button at the bottom.">
+      <figcaption>The confirmation window. These are URSim's factory limits, not the lab's.</figcaption>
+    </figure>
+    <p>The terminal sees the confirmation and carries on by itself. It sets the tool centre point to the gripper's fingertips, powers the arm on, releases the brakes, and moves the tool to the middle of the box. The kit never confirms the safety settings for you. URSim keeps your confirmation, so this step happens only once.</p>
+  </section>
+
+  <section class="step" id="s-app" data-title="Open the app">
+    <div class="step-head"><span class="num"></span><h3>Open the app</h3></div>
+    <p>The terminal ends with <code>URSim is ready. Open UR Robot Bridge, and it drives URSim.</code></p>
+    <p>Open UR Robot Bridge. The window's name now says <strong>URSim</strong>, with <strong>URSim at 127.0.0.1</strong> under it and <strong>Connected</strong> at the top right. Send a point from <span class="ui">Try a point</span>, and the arm in the pendant moves too.</p>
+    <p>If the app was already open, quit it and open it again. It reads its settings when it starts.</p>
+  </section>
+</div>
+
+<div class="part" id="part-each">
+  <p class="eyebrow">Part 2</p>
+  <h2>Each time</h2>
+
+  <section class="step" id="s-start-stop" data-title="Start and stop">
+    <div class="step-head"><span class="num"></span><h3>Start and stop</h3></div>
+    <p>Open Docker Desktop, then start URSim and open the app. When you are done, quit the app, then stop URSim:</p>
+    <div class="tabs" data-tabs>
+      <div class="tablist" role="tablist">
+        <button role="tab" data-os="mac" type="button">macOS</button>
+        <button role="tab" data-os="win" type="button">Windows</button>
+      </div>
+      <div class="tabpanel" role="tabpanel" data-os="mac">
+        <div class="code"><pre>bash ursim.sh up</pre></div>
+        <div class="code"><pre>bash ursim.sh down</pre></div>
+      </div>
+      <div class="tabpanel" role="tabpanel" data-os="win" hidden>
+        <div class="code"><pre>.\ursim up</pre></div>
+        <div class="code"><pre>.\ursim down</pre></div>
+      </div>
+    </div>
+    <p><code>down</code> also puts the app back on the fake robot. Starting again takes a minute or two, with no confirmation.</p>
+  </section>
+
+  <section class="step" id="s-pendant" data-title="Compare with the pendant">
+    <div class="step-head"><span class="num"></span><h3>Compare with the pendant</h3></div>
+    <p>On the pendant's <span class="ui">Move</span> tab, set <span class="ui">Feature</span> to <strong>Base</strong>. It starts on View, which turns the numbers to match the 3D picture instead.</p>
+    <p>With Base, <span class="ui">Tool Position</span> shows the same point as the bridge window's <strong>Pendant</strong> line, in millimetres. Divide by 10 for the centimetres your messages use. URSim shows the angles RX, RY and RZ in radians. The bridge window shows them in degrees.</p>
+  </section>
+
+  <section class="step" id="s-home" data-title="Move the tool back to the middle">
+    <div class="step-head"><span class="num"></span><h3>Move the tool back to the middle</h3></div>
+    <p><strong>Quit the app first.</strong> This sends URSim a move of its own, which takes control from the bridge.</p>
+    <div class="tabs" data-tabs>
+      <div class="tablist" role="tablist">
+        <button role="tab" data-os="mac" type="button">macOS</button>
+        <button role="tab" data-os="win" type="button">Windows</button>
+      </div>
+      <div class="tabpanel" role="tabpanel" data-os="mac"><div class="code"><pre>bash ursim.sh home</pre></div></div>
+      <div class="tabpanel" role="tabpanel" data-os="win" hidden><div class="code"><pre>.\ursim home</pre></div></div>
+    </div>
+  </section>
+
+  <section class="step" id="s-unstop" data-title="Clear a protective stop">
+    <div class="step-head"><span class="num"></span><h3>Clear a protective stop</h3></div>
+    <p>URSim stops itself as the arm does: when a joint goes too fast, or a move would break a limit. The bridge window then says the robot stopped. Clear it on the pendant, or with:</p>
+    <div class="tabs" data-tabs>
+      <div class="tablist" role="tablist">
+        <button role="tab" data-os="mac" type="button">macOS</button>
+        <button role="tab" data-os="win" type="button">Windows</button>
+      </div>
+      <div class="tabpanel" role="tabpanel" data-os="mac"><div class="code"><pre>bash ursim.sh unstop</pre></div></div>
+      <div class="tabpanel" role="tabpanel" data-os="win" hidden><div class="code"><pre>.\ursim unstop</pre></div></div>
+    </div>
+    <p>Then press <span class="ui">Resume</span> in the bridge window. A protective stop is worth understanding before you clear it. The <a href="using.html#stopping">stopping</a> section says what each kind means.</p>
+  </section>
+</div>
+
+<div class="part" id="part-ref">
+  <p class="eyebrow">Reference</p>
+  <h2>Reference</h2>
+
+  <h3 id="commands">Every command</h3>
+  <div class="table-wrap"><table>
+    <tr><th>macOS</th><th>Windows</th><th>What it does</th></tr>
+    <tr><td><code>bash ursim.sh up</code></td><td><code>.\ursim up</code></td><td>Start URSim, set it up, and point the app at it</td></tr>
+    <tr><td><code>bash ursim.sh down</code></td><td><code>.\ursim down</code></td><td>Stop URSim, and put the app back on the fake robot</td></tr>
+    <tr><td><code>bash ursim.sh status</code></td><td><code>.\ursim status</code></td><td>Is URSim running, and which robot will the app drive?</td></tr>
+    <tr><td><code>bash ursim.sh home</code></td><td><code>.\ursim home</code></td><td>Move the tool to the middle of the box. Quit the app first.</td></tr>
+    <tr><td><code>bash ursim.sh unstop</code></td><td><code>.\ursim unstop</code></td><td>Clear a protective stop</td></tr>
+    <tr><td><code>bash ursim.sh logs</code></td><td><code>.\ursim logs</code></td><td>URSim's own log, when it will not start</td></tr>
+  </table></div>
+
+  <h3 id="what-it-does">What the kit changes</h3>
+  <ul>
+    <li><strong>A folder for URSim's settings,</strong> <code>Documents/ur-robot-bridge/ursim</code>. It keeps your safety confirmation and the TCP between runs. Delete it to start from scratch.</li>
+    <li><strong>The TCP in URSim,</strong> set to the centre of the gripper's fingertips, 19.4 cm from the tool flange. The bridge refuses to drive when the pendant's TCP and its own differ.</li>
+    <li><strong>The app's settings,</strong> an <code>arm.toml</code> that points the app at URSim, only while URSim runs. If the app already has an <code>arm.toml</code> from someone else, for example on a lab laptop, the kit leaves it alone and says so.</li>
+  </ul>
+  <p>URSim's ports are open to your own computer only. Nothing on the network can reach it.</p>
+
+  <h3 id="limits">What URSim does not simulate</h3>
+  <ul>
+    <li><strong>The gripper.</strong> The URSim settings turn it off, so the app's Gripper card is missing. Gripper messages are tested on the fake robot and the arm.</li>
+    <li><strong>Force and contact.</strong> URSim does not feel anything, so a simulated arm passes through the table. Your box and your eyes are the check.</li>
+    <li><strong>The lab's safety settings.</strong> URSim uses Universal Robots' factory limits, which allow more speed and force than the lab's arms.</li>
+  </ul>
+
+  <h3 id="trouble">If something goes wrong</h3>
+  <dl class="faq">
+    <dt>It says Docker was not found, or is not running.</dt>
+    <dd>Install Docker Desktop, or open it and wait until it says it is running. Then try again.</dd>
+    <dt>The pendant page says it cannot connect.</dt>
+    <dd>URSim is still starting. Wait a minute and reload the page. The address is <code>http://localhost:6080/vnc.html</code>.</dd>
+    <dt>The terminal keeps waiting after I confirmed.</dt>
+    <dd>Check the pendant for another message, and close it. If it still waits, press <kbd>Ctrl</kbd> <kbd>C</kbd>, run <code>down</code>, and start again.</dd>
+    <dt>The app says the TCP does not match.</dt>
+    <dd>Run <code>down</code> and <code>up</code> again. The kit sets the TCP each time it starts.</dd>
+    <dt>The app shows an error that it cannot connect.</dt>
+    <dd>URSim is not running, but the app is still set to drive it. Start URSim, or run <code>down</code> to go back to the fake robot.</dd>
+    <dt>A port is already in use.</dt>
+    <dd>Another URSim may be running, perhaps started another way. Run <code>down</code>, or stop it in Docker Desktop's Containers list.</dd>
+  </dl>
+
+  <h3 id="remove">Removing it</h3>
+  <p>Run <code>down</code>. In Docker Desktop, open <span class="ui">Images</span> and delete <code>universalrobots/ursim_e-series</code> to free the 3 GB. Delete <code>Documents/ur-robot-bridge/ursim</code>.</p>
+  <p>URSim is Universal Robots' software, downloaded from Docker Hub under their terms.</p>
+</div>
+</main>
+</div>
+
+<footer class="site-footer"><div class="inner">
+  UR Robot Bridge, for the Digital Futures program at OCAD University. Not a safety system.
+  Source and issues on <a href="https://github.com/DigitalFuturesOCADU/ur-robot-bridge">GitHub</a>.
+</div></footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

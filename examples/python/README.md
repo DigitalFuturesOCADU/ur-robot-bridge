@@ -8,11 +8,7 @@ Two small scripts that talk to the bridge over OSC with [python-osc](https://pyp
 ## Running them
 
 1. Install [uv](https://docs.astral.sh/uv/) if you do not have it.
-2. Start the bridge. For now it runs against the fake robot:
-
-   ```bash
-   uv run ur-robot-bridge --config config/arm-a.example.toml --fake
-   ```
+2. Open UR Robot Bridge. On a laptop without an arm it runs the fake robot.
 
 3. In another terminal, in this folder:
 

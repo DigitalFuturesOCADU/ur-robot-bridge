@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Using UR Robot Bridge</title>
+<link rel="icon" href="assets/img/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-page="using">
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="index.html">UR Robot Bridge</a>
+    <button class="menu-button" type="button" aria-expanded="false">Menu</button>
+    <nav aria-label="Site">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="simulator.html">Simulator</a>
+      <a href="using.html" aria-current="page">Using the bridge</a>
+      <a href="messages.html">Messages</a>
+      <a href="examples.html">Examples</a>
+      <a href="make.html">Make your own</a>
+      <a href="how-it-works.html">How it works</a>
+      <a href="animaquina.html">Animaquina</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+<nav class="toc"></nav>
+<main>
+<header class="hero">
+  <h1>Using the bridge</h1>
+  <p class="lede">On the pendant you drove the arm by hand and saved waypoints. The bridge lets a program do the same. First one point at a time, then a stream of points made by your own code.</p>
+  <p>Every message is on the <a href="messages.html">Messages</a> page.</p>
+</header>
+
+<section>
+  <h2 id="coordinates">From the pendant to the bridge</h2>
+  <p>The bridge uses the same coordinates as the pendant's Move screen with <span class="ui">Feature: Base</span>. It has the same origin, the same axes, and the same tool point, the TCP, at the centre of the gripper's fingertips.</p>
+  <ul>
+    <li><strong>Centimetres, not millimetres.</strong> The pendant shows millimetres. Divide by 10. Pendant X -650 mm is x -65 in a message.</li>
+    <li><strong>x</strong> runs sideways along the table. <strong>y</strong> is negative toward the table, which is in front of the robot. <strong>z</strong> is up.</li>
+    <li><strong>The workspace box.</strong> The bridge only moves the tool inside a box above the table. A point outside is held at the box's nearest face, and the reply says so. The window draws the box and gives its corners under the 3D view. In the lab it is usually x -40 to 40, y -90 to -40, z 15 to 65.</li>
+    <li><strong>A working area.</strong> The instructor sets the box. You can make it smaller for your piece, in the window's Working area card or with <code>/workspace/set</code>. Your sketch asks for the current one with <code>/workspace</code>.</li>
+  </ul>
+
+  <h3 id="angles">Tool angle as yaw and tilt</h3>
+  <p>Angles are in degrees, starting from fingers pointing straight down.</p>
+  <ul>
+    <li><strong>yaw</strong> turns the tool about the vertical. Positive is anticlockwise seen from above. Up to 90&deg; either way.</li>
+    <li><strong>tilt_x</strong> and <strong>tilt_y</strong> lean the tool about the base x and y axes. Up to 30&deg; either way.</li>
+  </ul>
+  <p>The pendant shows the tool angle as RX RY RZ, a rotation vector. Near fingers down, a small turn can flip its signs and change all three numbers, which is why messages use yaw and tilt. The window shows both, so you can compare. With the lab's resting orientation:</p>
+  <div class="table-wrap"><table>
+    <tr><th>yaw, tilt_x, tilt_y</th><th>Pendant RX, RY, RZ</th></tr>
+    <tr><td class="num">0, 0, 0</td><td class="num">180&deg;, 0&deg;, 0&deg;</td></tr>
+    <tr><td class="num">45, 0, 0</td><td class="num">166.3&deg;, 68.9&deg;, 0&deg;</td></tr>
+    <tr><td class="num">-90, 0, 0</td><td class="num">127.3&deg;, -127.3&deg;, 0&deg;</td></tr>
+    <tr><td class="num">0, 20, 0</td><td class="num">-160&deg;, 0&deg;, 0&deg;</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <h2 id="window">Read the window</h2>
+  <figure class="framed">
+    <img src="assets/img/window.png" alt="The top of the bridge window: the arm's name, the status line saying Following, Stop and Resume, and the 3D view of the arm in its box.">
+  </figure>
+  <ul>
+    <li><strong>The status line</strong> says what the arm is doing, in words: Idle, Moving, Arrived, Following, Looking, Paused, Stopped.</li>
+    <li><strong>Stop and Resume.</strong> Stop, or the space bar, stops the arm. Only Resume clears that stop.</li>
+    <li><strong>Arm and workspace.</strong> A 3D view of the arm, the box, the tool and your latest point. Under it are the tool's position in cm with yaw and tilt, and the <strong>Pendant</strong> line, the same pose as the pendant shows it.</li>
+  </ul>
+  <figure class="framed">
+    <img src="assets/img/window-cards.png" alt="The lower part of the bridge window: the cards Try a point, Working area, Looking and Robot, then Last messages showing a stream of /target, then counts of messages and the connection addresses.">
+  </figure>
+  <ul>
+    <li><strong>Try a point.</strong> Type x, y and z and send it as a <code>/move</code>.</li>
+    <li><strong>Working area.</strong> A smaller box inside the full one. The full box stays dashed around it.</li>
+    <li><strong>Looking.</strong> Which tool axis <code>/look</code> points, and the length of the object the gripper holds.</li>
+    <li><strong>Robot</strong> or <strong>Gripper.</strong> The robot's own mode and safety status, and the gripper when there is one.</li>
+    <li><strong>Last messages.</strong> The last ten messages that arrived, and what the bridge did with each. Look here first when the arm does not do what you expected.</li>
+    <li><strong>Messages</strong> and <strong>Connections.</strong> How many messages arrived, how many were clamped or refused, and the addresses to send to.</li>
+    <li><strong>Poses and clips.</strong> Waypoints and recorded motions, saved in the window.</li>
+  </ul>
+</section>
+
+<section>
+  <h2 id="move">Send one point</h2>
+  <p><code>/move x y z</code> goes to one point in a straight line and stops there, like a MoveL. Add yaw, or yaw tilt_x tilt_y, for the tool angle. Add a speed from 0 to 1 at the end, as a share of the 25 cm/s cap. Without a speed it moves at 5 cm/s.</p>
+  <pre class="plain">/move 10 -65 40              go to x 10, y -65, z 40 cm, fingers down
+/move 10 -65 40 45           the same point, tool turned 45&deg;
+/move 10 -65 40 0 0.4        fingers down, at 0.4 of the cap (10 cm/s)
+/move 10 -65 40 45 0 15 0.4  turned 45&deg;, tilted 15&deg; about y, at 0.4</pre>
+  <p>Try it from the window first, with Try a point. Then from a sketch: the p5.js <a href="examples.html#p5js">send one point</a> example sends the same message and shows the replies.</p>
+  <p>The bridge answers every <code>/move</code> on <code>/status</code>:</p>
+  <ul>
+    <li><code>Moving to [10.0, -65.0, 40.0] cm at 5 cm/s</code> when it starts.</li>
+    <li><code>Arrived at [10.0, -65.0, 40.0] cm</code> when it gets there. The arm holds still until the next message.</li>
+    <li><code>Cannot move: ...</code> with the reason when it will not go, for example when the point is out of the arm's reach at that angle.</li>
+  </ul>
+  <p>A new <code>/move</code> while one is under way replaces it. To visit points in order, send the next one after <code>Arrived</code> comes back. The <a href="examples.html#p5js">slow generator</a> example does this with a new point every two seconds.</p>
+</section>
+
+<section>
+  <h2 id="target">Stream points</h2>
+  <p><code>/target x y z</code>, with the same optional angles, is for live input such as the mouse, a camera or a sensor. Send it steadily, 20 to 60 times a second. The arm follows smoothly, within the speed caps.</p>
+  <ul>
+    <li><strong>When the stream stops, the arm pauses.</strong> No <code>/target</code> for a quarter of a second pauses the arm where it is. It carries on when targets come back. <code>/move</code> does not need this, since it is one message.</li>
+    <li><strong>A jump of more than 5 cm between two targets is refused.</strong> Live input should move in small steps.</li>
+    <li><strong>A first target far from the tool starts a slow approach.</strong> Hold the input still until the status line says Following.</li>
+    <li><strong>The arm trails the stream</strong> by a few centimetres, more when it moves fast. To end at a point, keep sending it until the tool gets there.</li>
+  </ul>
+  <p>The <a href="examples.html#p5js">follow mouse</a> example streams the mouse position.</p>
+</section>
+
+<section>
+  <h2 id="look">Look at things</h2>
+  <p><code>/look lx ly lz distance</code> points the arm at a point, like a desk lamp. You give the point to look at and how far from it the gripper tip should stay, in cm. The bridge works out where the tool goes. It reaches toward the point along a line from 90 cm above the base, and turns so the look axis points at it. Add a roll in degrees at the end to turn the tool around the look axis.</p>
+  <pre class="plain">/look 0 -70 6 25         look at something on the table, from 25 cm away
+/look 120 -60 150 60     look at someone's head beside the table, from 60 cm
+/look 0 -70 6 25 45      the same as the first, rolled 45&deg;</pre>
+  <ul>
+    <li><strong>Stream it like <code>/target</code>.</strong> Send it 20 to 60 times a second. When the stream stops, the arm pauses. Move the look point smoothly, since a jump in where the tool goes is refused.</li>
+    <li><strong>Pick the look axis for your object.</strong> In the window's Looking card, the 3D view draws the tool's x, y and z in red, green and blue. Pick the one that points the way your object should. +z points straight out of the fingers. A sketch can set it with <code>/look/axis +x</code>.</li>
+    <li><strong>Set the object's length.</strong> If your object reaches past the gripper tip, type how far in cm and press Set length, or send <code>/look/axis +z 12</code>. The bridge then keeps the object's end in the box too, in every mode. Change these only while the arm is still.</li>
+    <li><strong>The look is not always exact.</strong> The tool stays in the box, turns at most 90&deg; from fingers down, and keeps its wrist away from a position where it would have to spin. When any of these holds the look back, Last messages says which.</li>
+  </ul>
+</section>
+
+<section>
+  <h2 id="poses">Poses and clips</h2>
+  <ul>
+    <li><strong>A pose is a saved waypoint.</strong> Move the arm where you want it, press Save pose in the window, and name it. To get it there, use Try a point, or jog on the pendant. Jogging takes control from the bridge, which stops and says so. Save your poses, then press Resume to hand control back. Resume does not move the arm.</li>
+    <li><code>/pose name</code> goes back there, like a MoveJ, at 5 cm/s or at a speed from 0 to 1. The table shows where each pose ends, and Copy /move gives the same point as a <code>/move</code>.</li>
+    <li><strong>A clip is a recorded motion.</strong> Record it by guiding the arm by hand, or from the targets a sketch sends. <code>/clip/play name</code> plays it, <code>/clip/stop</code> stops it.</li>
+  </ul>
+  <p>A new <code>/pose</code> replaces the one under way, like <code>/move</code>. To visit poses in order, wait for each one to arrive:</p>
+  <div class="code"><pre>const route = ["home", "left", "right", "home"];
+let next = 0;
+
+function goNext() {
+  if (next &lt; route.length) send("/pose", [route[next++]]);
+}
+
+// in socket.onmessage, for /status messages:
+if (msg.args[0].startsWith("At pose")) goNext();</pre></div>
+</section>
+
+<section>
+  <h2 id="gripper">The gripper</h2>
+  <p>With a Robotiq gripper on the arm, <code>/gripper 0.4</code> closes the fingers to 40%. <code>/gripper/open</code> and <code>/gripper/close</code> go all the way. Each takes an optional speed and force from 0 to 1. The bridge sends <code>/gripper/state</code> back, with whether it is holding something. The fake robot has a fake gripper. URSim has none.</p>
+</section>
+
+<section>
+  <h2 id="stopping">Stopping</h2>
+  <ul>
+    <li><strong>Stop in the window</strong>, the button or the space bar, stops the arm. Only the window's Resume clears it.</li>
+    <li><strong><code>/stop</code> from your sketch</strong> stops the arm too. Your sketch can clear its own stop with <code>/resume</code>.</li>
+    <li><strong>When the robot stops itself</strong>, after a protective stop, a lost connection, or a point the bridge will not send, the status line says why. Fix the cause, clear a protective stop on the pendant, then press Resume in the window.</li>
+    <li><strong>When someone jogs on the pendant</strong>, the bridge stops too. Press Resume to hand control back.</li>
+    <li><strong>Paused is not stopped.</strong> Paused means the targets stopped coming. The arm carries on by itself when they come back. Stopped needs Resume.</li>
+    <li><strong>The pendant's speed slider does not slow the bridge.</strong> Keep it at 100%. The window warns when it is lower.</li>
+    <li><strong>The emergency stop on the pendant</strong> is always there. Know where it is before you run anything.</li>
+  </ul>
+</section>
+
+<section>
+  <h2 id="own">Start your own project</h2>
+  <p><a href="make.html">Make your own</a> has a starter for each tool. Each one connects to the bridge, shows what the arm is doing, has a Stop, and only drives after you turn Drive on. You change one function, the one that makes the next point.</p>
+  <div class="callout">
+    <strong>The bridge is not a safety system.</strong>
+    <p>It keeps the tool in a box, caps speed, and stops when messages stop, but it runs on a laptop and can be wrong. Safety comes from the robot's own safety settings, the lab's risk assessment, and someone at the arm watching. Run new code on the fake robot first, then on the arm with an instructor.</p>
+  </div>
+</section>
+</main>
+</div>
+
+<footer class="site-footer"><div class="inner">
+  UR Robot Bridge, for the Digital Futures program at OCAD University. Not a safety system.
+  Source and issues on <a href="https://github.com/DigitalFuturesOCADU/ur-robot-bridge">GitHub</a>.
+</div></footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

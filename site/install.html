@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install UR Robot Bridge</title>
+<link rel="icon" href="assets/img/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-page="install">
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="index.html">UR Robot Bridge</a>
+    <button class="menu-button" type="button" aria-expanded="false">Menu</button>
+    <nav aria-label="Site">
+      <a href="index.html">Home</a>
+      <a href="install.html" aria-current="page">Install</a>
+      <a href="simulator.html">Simulator</a>
+      <a href="using.html">Using the bridge</a>
+      <a href="messages.html">Messages</a>
+      <a href="examples.html">Examples</a>
+      <a href="make.html">Make your own</a>
+      <a href="how-it-works.html">How it works</a>
+      <a href="animaquina.html">Animaquina</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+<nav class="toc"></nav>
+<main>
+<header class="hero">
+  <h1>Install the app</h1>
+  <p class="lede">Download UR Robot Bridge, open it, and send the fake robot its first point. About five minutes.</p>
+  <p>Tick each step as you finish it. Your ticks are saved in this browser.</p>
+</header>
+
+<div class="part" id="part-install">
+  <p class="eyebrow">Part 1</p>
+  <h2>Install and open it</h2>
+
+  <section class="step" id="s-download" data-title="Download it">
+    <div class="step-head"><span class="num"></span><h3>Download it</h3></div>
+    <div class="tabs" data-tabs>
+      <div class="tablist" role="tablist">
+        <button role="tab" data-os="mac" type="button">macOS</button>
+        <button role="tab" data-os="win" type="button">Windows</button>
+      </div>
+      <div class="tabpanel" role="tabpanel" data-os="mac">
+        <p>Download the <code>.dmg</code> file from the <a href="https://github.com/DigitalFuturesOCADU/ur-robot-bridge/releases/latest">latest release</a>, under Assets.</p>
+        <p>It needs a Mac with Apple silicon (M1 or newer) and macOS 12 Monterey or newer. To check, open the Apple menu, then <span class="ui">About This Mac</span>. An Intel Mac is not supported.</p>
+      </div>
+      <div class="tabpanel" role="tabpanel" data-os="win" hidden>
+        <p><strong>The Windows version is not out yet.</strong> It is planned for early 2027. Until then, use a Mac, or a lab laptop.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="step" id="s-install" data-title="Install it">
+    <div class="step-head"><span class="num"></span><h3>Install it</h3></div>
+    <ol>
+      <li>Open the <code>.dmg</code> you downloaded. A window shows <strong>UR Robot Bridge</strong> and an <strong>Applications</strong> folder.</li>
+      <li>Drag UR Robot Bridge onto Applications.</li>
+      <li>Eject the disk image, in the Finder sidebar, and delete the <code>.dmg</code> if you like.</li>
+    </ol>
+    <p>The app is signed and checked by Apple, so it opens without a warning about an unknown developer.</p>
+  </section>
+
+  <section class="step" id="s-open" data-title="Open it">
+    <div class="step-head"><span class="num"></span><h3>Open it</h3></div>
+    <ol>
+      <li>Open UR Robot Bridge from Applications, or with Spotlight (<kbd>Cmd</kbd> <kbd>Space</kbd>, then type <em>bridge</em>).</li>
+      <li>The first time, macOS says it was downloaded from the internet. Choose <span class="ui">Open</span>.</li>
+      <li>The window opens. Under the name at the top it says <strong>Fake robot, nothing moves</strong>.</li>
+    </ol>
+    <p>On your own laptop the bridge always runs this fake robot. It moves exactly as told and draws the arm in the window, so you can write and test your program anywhere. The lab's laptops have each arm's settings, and the same app drives the real arm there.</p>
+    <figure class="framed">
+      <img src="assets/img/window.png" alt="The top of the bridge window: the arm's name, a status line, Stop and Resume, and a 3D view of the arm inside its box.">
+      <figcaption>The top of the window. This one drives URSim. Yours says arm-a, the example arm, with Fake robot, nothing moves under it.</figcaption>
+    </figure>
+  </section>
+
+  <section class="step" id="s-first" data-title="Send a first point">
+    <div class="step-head"><span class="num"></span><h3>Send a first point</h3></div>
+    <ol>
+      <li>Scroll to <span class="ui">Try a point</span>, under the 3D view.</li>
+      <li>Press <span class="ui">Use tool position</span>. The boxes fill with where the tool is now.</li>
+      <li>Change <strong>z</strong> by 10, for example from 40 to 30.</li>
+      <li>Press <span class="ui">Send /move</span>.</li>
+    </ol>
+    <p>The status line says <code>Moving to ...</code> with a countdown, the 3D view draws the line, and the arm goes down 10 cm and stops. That was the same <code>/move</code> message your own program will send.</p>
+  </section>
+</div>
+
+<div class="part" id="part-next">
+  <p class="eyebrow">Part 2</p>
+  <h2>What next</h2>
+
+  <section class="step" id="s-example" data-title="Run an example">
+    <div class="step-head"><span class="num"></span><h3>Run an example</h3></div>
+    <p>With the app open, run a sender. The quickest is the p5.js <a href="examples.html#p5js">send one point</a> example, which works in a browser. Then read <a href="using.html">Using the bridge</a> for the whole picture.</p>
+  </section>
+
+  <section class="step" id="s-sim" data-title="Try URSim, if you like">
+    <div class="step-head"><span class="num"></span><h3>Try URSim, if you like</h3></div>
+    <p>The fake robot never says no for reasons a real arm would. <a href="simulator.html">URSim</a>, Universal Robots' own simulator, does: joint limits, reach, and the real pendant. It needs Docker Desktop and about 4 GB of disk. Use it before your first session on the arm.</p>
+  </section>
+</div>
+
+<div class="part" id="part-ref">
+  <p class="eyebrow">Reference</p>
+  <h2>Good to know</h2>
+
+  <h3 id="files">Where the app keeps things</h3>
+  <div class="table-wrap"><table>
+    <tr><th>What</th><th>macOS</th><th>Windows</th></tr>
+    <tr><td>Settings and <code>bridge.log</code></td><td><code>~/Library/Application Support/ur-robot-bridge</code></td><td><code>%APPDATA%\ur-robot-bridge</code></td></tr>
+    <tr><td>Saved poses and clips</td><td colspan="2"><code>Documents/ur-robot-bridge/clips/</code>, one folder per arm</td></tr>
+  </table></div>
+  <p>To find the settings folder on a Mac, choose <span class="ui">Go &gt; Go to Folder</span> in the Finder and paste the path.</p>
+
+  <h3 id="quitting">Quitting</h3>
+  <p>Close the window, or choose <span class="ui">Quit</span>. Either way the bridge stops the arm first, then quits. Only one bridge runs at a time. If you open a second one, it says why it will not start.</p>
+
+  <h3 id="network">The local network question</h3>
+  <p>On a lab laptop, the first time the app connects to an arm, macOS asks whether it may find devices on the local network. Choose <span class="ui">Allow</span>, or it cannot reach the arm. If it was refused, turn it on in <span class="ui">System Settings &gt; Privacy &amp; Security &gt; Local Network</span>. The fake robot never needs it.</p>
+
+  <h3 id="trouble">If it will not open</h3>
+  <dl class="faq">
+    <dt>The window says another bridge is running.</dt>
+    <dd>Only one can run. Find the other one, maybe in another app's terminal, and close it.</dd>
+    <dt>A small window with an error opens instead of the bridge.</dt>
+    <dd>It says why the bridge could not start. For more, look at the end of <code>bridge.log</code> in the settings folder. If the app is set up for URSim and URSim is not running, start URSim or run the kit's <code>down</code> to go back to the fake robot.</dd>
+    <dt>A sketch cannot connect.</dt>
+    <dd>Check the app is open. A WebSocket sender connects to <code>ws://localhost:8765/ws</code>. An OSC sender sends to port 9000 on <code>127.0.0.1</code> and listens on 9001.</dd>
+  </dl>
+
+  <h3 id="instructors">For instructors</h3>
+  <p>Each arm's laptop gets that arm's config as <code>arm.toml</code> in the settings folder, with the arm's address, its box and its TCP, and <code>target = "robot"</code>. Students do not edit it. The steps, network setup and safety checks are in <a href="https://github.com/DigitalFuturesOCADU/ur-robot-bridge/blob/main/docs/LAB_SETUP.md">LAB_SETUP.md</a>. To run the bridge from source, see the <a href="https://github.com/DigitalFuturesOCADU/ur-robot-bridge#development">README</a>.</p>
+</div>
+</main>
+</div>
+
+<footer class="site-footer"><div class="inner">
+  UR Robot Bridge, for the Digital Futures program at OCAD University. Not a safety system.
+  Source and issues on <a href="https://github.com/DigitalFuturesOCADU/ur-robot-bridge">GitHub</a>.
+</div></footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

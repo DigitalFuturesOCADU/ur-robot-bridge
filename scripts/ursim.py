@@ -1,6 +1,6 @@
 """Start and stop URSim in Docker for testing the bridge without an arm.
 
-    uv run python scripts/ursim.py up       # start URSim, power on, release brakes
+    uv run python scripts/ursim.py up       # start URSim, set the TCP, power on, move home
     uv run python scripts/ursim.py status
     uv run python scripts/ursim.py home     # move URSim's tool to the middle of the box
     uv run python scripts/ursim.py unstop   # clear a protective stop
@@ -37,6 +37,9 @@ ROOT = Path(__file__).resolve().parent.parent / "ursim"
 PROGRAMS = ROOT / "programs"
 URCAPS = ROOT / "urcaps"
 PORTS = ["6080", "29999", "30001-30004", "63352"]
+REPO = Path(__file__).resolve().parent.parent
+HELPER = REPO / "tools" / "ursim-kit" / "ursim_helper.py"  # shared with the students' kit
+CONFIG = REPO / "config" / "arm-a.example.toml"
 DASHBOARD = ("127.0.0.1", 29999)
 SCRIPT_PORT = ("127.0.0.1", 30002)  # URSim on this machine only
 # The middle of the example config's workspace box, with the example config's
@@ -100,16 +103,6 @@ def wait_for_dashboard(seconds: float) -> None:
     sys.exit(f"URSim did not answer on port {DASHBOARD[1]} within {seconds:.0f} s. Check `docker logs {NAME}`.")
 
 
-def wait_for_mode(mode: str, seconds: float) -> bool:
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        current = dashboard("robotmode")
-        if current.endswith(mode) or current.endswith("RUNNING"):
-            return True
-        time.sleep(1.0)
-    return False
-
-
 def up(args: argparse.Namespace) -> None:
     state = container_state()
     if state == "running":
@@ -128,23 +121,18 @@ def up(args: argparse.Namespace) -> None:
         for p in PORTS:
             cmd += ["-p", f"127.0.0.1:{p}:{p}"]
         docker(*cmd, IMAGE, capture=True)
-        print("Starting URSim. This can take a minute under emulation.")
+        print("Starting URSim. This can take a minute under emulation.", flush=True)
     wait_for_dashboard(180)
-    print("Pendant: http://localhost:6080/vnc.html?autoconnect=true&resize=scale")
+    print("Pendant: http://localhost:6080/vnc.html?autoconnect=true&resize=scale", flush=True)
     if args.no_power:
         return
-    if dashboard("robotmode").endswith("RUNNING"):
-        print("URSim is running with brakes released")
-        return
-    print(dashboard("power on"))
-    if not wait_for_mode("IDLE", 60):
-        print("URSim did not reach IDLE. If the pendant asks to confirm the safety configuration, do that once and run `up` again.")
-        return
-    print(dashboard("brake release"))
-    if wait_for_mode("RUNNING", 60):
-        print("URSim is running with brakes released")
-    else:
-        print("Brakes did not release. Check the pendant.")
+    # The kit's helper waits for the safety confirmation, sets the TCP from the
+    # example config, powers on, releases the brakes and moves the tool home.
+    docker("cp", str(HELPER), f"{NAME}:/tmp/ursim_helper.py", capture=True)
+    docker("cp", str(CONFIG), f"{NAME}:/tmp/arm.toml", capture=True)
+    r = docker("exec", NAME, "python3", "-u", "/tmp/ursim_helper.py", "setup", "/tmp/arm.toml", check=False)
+    if r.returncode != 0:
+        sys.exit(r.returncode)
 
 
 def down(_args: argparse.Namespace) -> None:

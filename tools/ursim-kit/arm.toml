@@ -1,0 +1,85 @@
+# Written by the URSim kit. UR Robot Bridge reads it while URSim runs, and the
+# kit removes it again when URSim stops. It is the example config, set to URSim.
+
+# Bridge settings for one arm. Copy this file per arm and keep it with the
+# arm's setup card. Units are centimetres, degrees and seconds, in the robot
+# base frame. That is the pendant's Base view, which shows millimetres, so
+# divide its numbers by 10.
+
+[robot]
+name = "URSim"
+host = ""                 # real arm, set by the instructor
+sim_host = "127.0.0.1"    # URSim
+target = "sim"            # "sim" or "robot"
+
+[tool]
+# Must match the active TCP on the pendant. The bridge refuses to drive if
+# they differ. 19.4 cm is the centre of the open Robotiq 2F-140 fingertip pads,
+# measured from CAD. Use the value Robotiq's URCap sets on the robot.
+# x y z in cm, then the rotation as an axis-angle in degrees.
+tcp_offset = [0.0, 0.0, 19.4, 0.0, 0.0, 0.0]
+# The tool's resting orientation, axis-angle in degrees. This is the tool
+# pointing straight down. /target angles turn and tilt it from here.
+orientation = [180.0, 0.0, 0.0]
+
+[limits]
+table_z = 5.2             # cm, top of the work surface, see 3dfiles/drawings/WORKSURFACE.md
+box_min = [-40.0, -90.0, 15.0]   # cm, where the gripper tip may go
+box_max = [40.0, -40.0, 65.0]
+max_speed = 25.0          # cm/s
+max_accel = 50.0          # cm/s^2
+approach_speed = 5.0      # cm/s, slow move to a far first target
+max_step = 5.0            # cm, larger jumps while following are rejected
+watchdog_ms = 250
+max_angular_speed = 17.0  # degrees/s, how fast the tool may turn
+max_angular_accel = 57.0  # degrees/s^2
+max_joint_speed = 28.0    # degrees/s, each joint, when playing clips
+max_joint_accel = 57.0    # degrees/s^2, each joint, when playing clips
+max_follow_joint_speed = 90.0  # degrees/s, each joint, for /target and /move. Over it, the arm stops
+max_yaw = 90.0            # degrees, how far /target may turn the tool either way
+max_tilt = 30.0           # degrees, how far /target may tilt the tool about x or y
+max_look_turn = 90.0      # degrees, how far /look may turn the tool from its resting angle
+
+[look]
+# /look places the tool on a line from a point this high above the base to the
+# look point, short of the look point by the distance sent. Higher means the
+# tool hovers above the table and looks down at things on it, like a lamp head.
+pivot_height = 90.0       # cm
+axis = "+z"               # tool axis that points at the look point: +x -x +y -y +z -z
+object_length = 0.0       # cm a held object reaches past the gripper tip along the axis
+
+[filter]
+min_cutoff = 1.0
+beta = 0.5
+d_cutoff = 1.0
+
+[servo]
+rate_hz = 250
+lookahead = 0.1
+gain = 300
+
+[ports]
+osc_in = 9000
+osc_out = 9001
+http = 8765
+
+[clips]
+# Recorded clips and poses, one file each. A relative folder is taken from
+# this file's folder. Default: ~/Documents/ur-robot-bridge/clips/<robot name>
+# folder = "clips"
+max_seconds = 60          # longest recording
+
+[gripper]
+# A Robotiq gripper, driven through the Robotiq Grippers URCap on the robot
+# (port 63352). Messages ask for speed and force as 0 to 1 of these caps.
+# Off for URSim, which has no gripper to talk to.
+enabled = false
+model = "2F-140"
+max_speed = 10.0         # cm/s, finger speed (the 2F-140 goes 3 to 25)
+max_force = 40.0         # N, grip force (the 2F-140 goes 10 to 125)
+
+[network]
+bind = "127.0.0.1"
+# Web pages that may open a WebSocket to the bridge, beyond local pages, files
+# opened from disk, and the p5.js editor, which are always allowed.
+allowed_origins = []

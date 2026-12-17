@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How UR Robot Bridge works</title>
+<link rel="icon" href="assets/img/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-page="how-it-works">
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="index.html">UR Robot Bridge</a>
+    <button class="menu-button" type="button" aria-expanded="false">Menu</button>
+    <nav aria-label="Site">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="simulator.html">Simulator</a>
+      <a href="using.html">Using the bridge</a>
+      <a href="messages.html">Messages</a>
+      <a href="examples.html">Examples</a>
+      <a href="make.html">Make your own</a>
+      <a href="how-it-works.html" aria-current="page">How it works</a>
+      <a href="animaquina.html">Animaquina</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+<nav class="toc"></nav>
+<main>
+<header class="hero">
+  <h1>How it works</h1>
+  <p class="lede">What happens to a point between your program and the arm, and why the arm moves the way it does.</p>
+</header>
+
+<section>
+  <h2 id="parts">The parts</h2>
+  <div class="flow" aria-label="Your program sends messages to the bridge, which sends setpoints to the robot">
+    <div><strong>Your program</strong>Sends <code>/target</code>, <code>/move</code> and the rest, over OSC or WebSocket, in centimetres and degrees.</div>
+    <span aria-hidden="true">&rarr;</span>
+    <div><strong>The bridge</strong>Checks, smooths and limits each point, then sends a setpoint 250 times a second.</div>
+    <span aria-hidden="true">&rarr;</span>
+    <div><strong>The robot</strong>Its controller follows the setpoints with <code>servoL</code>, under its own safety settings.</div>
+  </div>
+  <p>The bridge is one app. It talks to the robot through <a href="https://sdurobotics.gitlab.io/ur_rtde/">ur_rtde</a>, over the robot's RTDE interface, and nothing else in your program touches the robot. Inside, it works in metres and radians as the robot does. It converts from centimetres and degrees in one place as messages arrive, and back for the window.</p>
+</section>
+
+<section>
+  <h2 id="target-path">What happens to a target</h2>
+  <ol>
+    <li><strong>Read.</strong> The message is checked: the right address, numbers that are numbers. A bad one gets a reply saying what was wrong.</li>
+    <li><strong>Held to the box.</strong> A point outside the working area moves to the nearest point on its face. Angles past the yaw and tilt limits are held to them. Both count as clamped in the window.</li>
+    <li><strong>Step check.</strong> A point more than 5 cm from the last accepted one is refused, not clamped. A jump like that is usually a glitch, such as a tracker losing a hand and finding it across the room.</li>
+    <li><strong>Reach check.</strong> At the start of a run, the bridge walks the straight line to the point with a model of the UR10e. If the arm cannot get there at that angle, or a joint would pass its range, the point is refused and the arm does not start.</li>
+    <li><strong>Smoothing.</strong> A One Euro filter smooths the stream. It smooths a lot when the target moves slowly, which hides jitter, and little when it moves fast, which keeps the lag short.</li>
+    <li><strong>Motion profile.</strong> The setpoint moves toward the smoothed target no faster than 25 cm/s and no harder than 50 cm/s&sup2;. Near a box face it slows early enough to stop at the face, so a target pushed past a face slides the tool along it.</li>
+    <li><strong>The gate.</strong> Every setpoint, from every mode, passes one last check before it goes to the robot: inside the box, finite, within the speed and acceleration caps, and no joint turning faster than 90&deg;/s. A failure here is a bug, so the gate stops the arm and latches.</li>
+    <li><strong>The robot.</strong> The setpoint goes to the controller with <code>servoL</code>, 250 times a second.</li>
+  </ol>
+  <p>Because of the smoothing and the caps, the arm trails a stream by a few centimetres, more when it moves fast. To end at a point, keep sending it until the tool arrives.</p>
+</section>
+
+<section>
+  <h2 id="modes">Moving in different ways</h2>
+  <dl class="faq">
+    <dt>Following, with <code>/target</code></dt>
+    <dd>The path above, for every target in the stream.</dd>
+    <dt>Approach</dt>
+    <dd>A first target more than 5 cm from the tool, or the first after a stop or a pause, is not followed at once. The tool goes to it at 5 cm/s and switches to following once it is within 5 cm. A target that keeps moving faster than 5 cm/s is never caught, so hold still at the start.</dd>
+    <dt>One point, with <code>/move</code></dt>
+    <dd>The same profile, box and gate, toward one fixed point at 5 cm/s or the speed asked for. No step limit and no watchdog, since it is one deliberate message that ends by itself. It reports <code>Arrived</code> only once the tool is within half a millimetre.</dd>
+    <dt>Looking, with <code>/look</code></dt>
+    <dd>The bridge works out a tool position on the line from 90 cm above the base to the look point, and the turn that points the look axis at it. That position then follows the path above, like a target.</dd>
+    <dt>Poses and clips</dt>
+    <dd>Recorded joint positions, played with <code>servoJ</code> through the same gate. Before playing, every setpoint is checked, and a clip that would go over a cap is slowed as a whole, which keeps its shape.</dd>
+  </dl>
+</section>
+
+<section>
+  <h2 id="watchdog">Paused and stopped</h2>
+  <p>The bridge has two ways of not moving, and the window shows them differently.</p>
+  <div class="table-wrap"><table>
+    <tr><th></th><th>Paused</th><th>Stopped</th></tr>
+    <tr><td>Why</td><td>No target for 250 ms, or the bridge stalled</td><td><code>/stop</code>, the window's Stop, a protective stop, a lost connection, an error, the pendant taking over</td></tr>
+    <tr><td>Carries on</td><td>By itself, when targets come again, with a slow approach</td><td>Only after Resume</td></tr>
+    <tr><td>Who resumes</td><td>Nobody needs to</td><td>Your program, for its own <code>/stop</code>. The window, for everything else</td></tr>
+  </table></div>
+  <p><strong>The watchdog</strong> is the pause. A program that crashes, freezes, or loses its camera stops sending, and a quarter of a second later the arm holds still. It does not need the program to say anything.</p>
+  <p><strong>A stall</strong> is when the bridge itself freezes, for example on an overloaded laptop. Messages pile up meanwhile and arrive in a burst. The bridge notices the gap, pauses, and drops the backlog for half a second instead of playing old targets.</p>
+  <p><strong>On the robot</strong>, a second watchdog stops the arm with a protective stop if the bridge goes silent for a second, because it froze or was killed. A person then clears it on the pendant, which is intended: a bridge that died mid-motion needs someone to look.</p>
+</section>
+
+<section>
+  <h2 id="checks">Checks before it drives</h2>
+  <ul>
+    <li><strong>The robot is ready.</strong> Powered on, brakes released, no emergency or protective stop. If not, the window names the problem.</li>
+    <li><strong>The TCP matches.</strong> The box limits the TCP, the point at the fingertips. If the pendant's TCP differs from the bridge's, every box check would be wrong by the tool's length, so the bridge refuses to drive.</li>
+    <li><strong>The tool is in the box.</strong> Motion only starts from inside the box. If the tool is outside, the bridge asks for it to be moved in with the pendant.</li>
+    <li><strong>The model matches the robot.</strong> The bridge's UR10e model must agree with the robot's own idea of where the tool is, within 1 cm.</li>
+  </ul>
+  <p>While it runs, the bridge checks about ten times a second that it still has control. If someone jogs on the pendant or presses its stop, the bridge stops too and says so.</p>
+</section>
+
+<section>
+  <h2 id="limits">The limits</h2>
+  <p>Each arm's limits are in its config file, set by the instructors. These are the lab's defaults:</p>
+  <div class="table-wrap"><table>
+    <tr><th>Limit</th><th>Default</th></tr>
+    <tr><td>Workspace box</td><td class="num">x -40 to 40, y -90 to -40, z 15 to 65 cm</td></tr>
+    <tr><td>Tool speed</td><td class="num">25 cm/s</td></tr>
+    <tr><td>Tool acceleration</td><td class="num">50 cm/s&sup2;</td></tr>
+    <tr><td>Approach speed</td><td class="num">5 cm/s</td></tr>
+    <tr><td>Largest step between targets</td><td class="num">5 cm</td></tr>
+    <tr><td>Watchdog</td><td class="num">250 ms</td></tr>
+    <tr><td>Yaw, tilt</td><td class="num">90&deg;, 30&deg;</td></tr>
+    <tr><td>Tool turning speed</td><td class="num">17&deg;/s</td></tr>
+    <tr><td>Joint speed, poses and clips</td><td class="num">28&deg;/s</td></tr>
+  </table></div>
+  <p>Students cannot raise them. A sketch can make the working area smaller, never larger.</p>
+</section>
+
+<section>
+  <h2 id="not-safety">What it is not</h2>
+  <div class="callout">
+    <strong>The bridge is not a safety system.</strong>
+    <p>Everything above makes the arm predictable, and helps a mistake in your program show up as a refusal in the window instead of a surprise. But the bridge runs on a laptop, and laptops crash and code has bugs. What keeps people safe is the robot's own safety configuration, set and checked on the pendant, the lab's risk assessment, and a person at the arm with the emergency stop.</p>
+  </div>
+  <p>For the reasoning behind each choice, see <a href="https://github.com/DigitalFuturesOCADU/ur-robot-bridge/blob/main/docs/DECISIONS.md">DECISIONS.md</a> and the full <a href="https://github.com/DigitalFuturesOCADU/ur-robot-bridge/blob/main/SPEC.md">SPEC.md</a> on GitHub.</p>
+</section>
+</main>
+</div>
+
+<footer class="site-footer"><div class="inner">
+  UR Robot Bridge, for the Digital Futures program at OCAD University. Not a safety system.
+  Source and issues on <a href="https://github.com/DigitalFuturesOCADU/ur-robot-bridge">GitHub</a>.
+</div></footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

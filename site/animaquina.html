@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Animaquina and the UR10e station twin</title>
+<link rel="icon" href="assets/img/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-page="animaquina">
+<!-- Made from 3dfiles/animaquina/guide.html by scripts/import_animaquina.py. Edit the guide, then run it again. -->
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="index.html">UR Robot Bridge</a>
+    <button class="menu-button" type="button" aria-expanded="false">Menu</button>
+    <nav aria-label="Site">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="simulator.html">Simulator</a>
+      <a href="using.html">Using the bridge</a>
+      <a href="messages.html">Messages</a>
+      <a href="examples.html">Examples</a>
+      <a href="make.html">Make your own</a>
+      <a href="how-it-works.html">How it works</a>
+      <a href="animaquina.html" aria-current="page">Animaquina</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+<nav class="toc"></nav>
+<main>
+<header class="hero">
+  <h1>Animaquina and the UR10e station twin</h1>
+  <p class="lede">A step by step guide to setting up the Animaquina add-on in Blender, and to using the lab's station file to pose the arm, move the gripper to a point, and export a robot program.</p>
+  <figure class="framed">
+    <img src="assets/img/animaquina-station.jpg" alt="The station twin in Blender: a UR10e arm on its stand beside a plywood work surface, with the Robotiq gripper pointing down inside an orange wireframe box.">
+    <figcaption>The station twin. The box drawn in orange is the bridge's workspace box. In Blender it is a thin wireframe and does not render.</figcaption>
+  </figure>
+  <div class="callout warn">
+    <strong>Animaquina performs no safety function.</strong>
+    <p>Its own documentation says so, and says its path checks can pass motion that is not safe. This file, its box and the bridge don't make the robot safe either. That is the job of the robot's own safety settings and the lab's process.</p>
+    <p>This guide is for working offline, on your own computer. It does not cover connecting to a robot. Connecting to a real arm is a lab decision, made with the lab staff.</p>
+  </div>
+  <p>Tick each step as you finish it. Your ticks are saved in this browser, so you can close the page and come back.</p>
+</header>
+
+<!-- ============ PART 1 ============ -->
+<div class="part" id="part-1">
+  <p class="eyebrow">Part 1</p>
+  <h2>Set up Animaquina</h2>
+  <p class="intro">Do this once per computer. It works for any Animaquina project, not only this one.</p>
+
+  <section class="step" id="s-need" data-title="Check what you need">
+    <div class="step-head"><span class="num"></span><h3>Check what you need</h3></div>
+    <ul>
+      <li><strong>Blender 5.2 LTS</strong> or newer, from <a href="https://www.blender.org/download/">blender.org</a>. Animaquina 0.1.0 does not load in older versions. To check yours, open Blender and look at <span class="ui">Help &gt; About Blender</span>, or the version in the bottom right corner.</li>
+      <li><strong>Windows or macOS.</strong> Animaquina's ready-made download is built for Windows. On a Mac you build the add-on yourself in step 2. It takes two commands.</li>
+      <li><strong>No robot.</strong> Everything in this guide runs on your own computer.</li>
+    </ul>
+    <p>The versions this guide and the station file were tested with:</p>
+    <table>
+      <tr><th>Software</th><th>Version</th></tr>
+      <tr><td>Blender</td><td>5.2.0 LTS</td></tr>
+      <tr><td>Animaquina</td><td>0.1.0 beta, commit <code>ebfb217</code> (14 September 2026)</td></tr>
+    </table>
+  </section>
+
+  <section class="step" id="s-get" data-title="Get the add-on">
+    <div class="step-head"><span class="num"></span><h3>Get the add-on</h3></div>
+    <p>Animaquina is a free Blender add-on by Luis Pacheco, published on <a href="https://github.com/luigipacheco/animaquina">GitHub</a> under the GPL-3.0 licence. Pick your system:</p>
+    <div class="tabs" data-tabs>
+      <div class="tablist" role="tablist">
+        <button role="tab" type="button" data-os="win">Windows</button>
+        <button role="tab" type="button" data-os="mac">macOS</button>
+      </div>
+      <div class="tabpanel" role="tabpanel" data-os="win">
+        <ol>
+          <li>Go to the <a href="https://github.com/luigipacheco/animaquina/releases">Animaquina releases page</a>.</li>
+          <li>Download <code>animaquina-0.1.0.zip</code>.</li>
+          <li><strong>Do not unzip it.</strong> Blender installs the zip as it is.</li>
+        </ol>
+      </div>
+      <div class="tabpanel" role="tabpanel" data-os="mac" hidden>
+        <p>The release zip includes a robot driver compiled for Windows only, and it has not been tested on a Mac. Build a plain Python version of the zip instead. Blender's own Python can do it, so you don't need to install anything else.</p>
+        <ol>
+          <li>Open <span class="ui">Terminal</span> and go to a folder where you keep downloads, for example:
+            <div class="code"><pre>cd ~/Downloads</pre></div></li>
+          <li>Download the source. If <code>git</code> is missing, macOS offers to install the developer tools; say yes and run the command again.
+            <div class="code"><pre>git clone https://github.com/luigipacheco/animaquina.git</pre></div></li>
+          <li>Build the zip with Blender's Python. If Blender is not in your Applications folder, change the path to match.
+            <div class="code"><pre>/Applications/Blender.app/Contents/Resources/5.2/python/bin/python3.13 animaquina/tools/build-addon.py</pre></div></li>
+          <li>The zip is now at <code>~/Downloads/animaquina/dist/animaquina-0.1.0.zip</code>.</li>
+        </ol>
+        <p>Your Mac's own <code>python3</code> is too old for the build script, which is why the command uses Blender's.</p>
+      </div>
+    </div>
+    <div class="callout note">
+      <p>You don't need Animaquina's separate robot library (<code>animaquina-robots-0.1.0.zip</code>) for this course. The station file already has the arm in it.</p>
+    </div>
+  </section>
+
+  <section class="step" id="s-install" data-title="Install it in Blender">
+    <div class="step-head"><span class="num"></span><h3>Install it in Blender</h3></div>
+    <ol>
+      <li>Open Blender.</li>
+      <li>Go to <span class="ui">Edit &gt; Preferences</span>, and click <span class="ui">Add-ons</span> on the left.</li>
+      <li>Click the small drop-down arrow at the top right of the Add-ons page and choose <span class="ui">Install from Disk</span>.</li>
+      <li>Pick <code>animaquina-0.1.0.zip</code> and click <span class="ui">Install from Disk</span>.</li>
+      <li>Find <strong>Animaquina</strong> in the list and make sure its checkbox is ticked.</li>
+      <li>Close Preferences and <strong>restart Blender</strong>.</li>
+    </ol>
+    <p>Blender saves this, so Animaquina will be there every time you open Blender on this computer.</p>
+  </section>
+
+  <section class="step" id="s-verify" data-title="Find the Animaquina tab">
+    <div class="step-head"><span class="num"></span><h3>Find the Animaquina tab</h3></div>
+    <ol>
+      <li>Move the mouse over the 3D viewport and press <kbd>N</kbd>. A sidebar opens on the right of the viewport.</li>
+      <li>The sidebar has tabs running down its right edge. Click <span class="ui">Animaquina</span>.</li>
+      <li>You should see a panel called <span class="ui">Robot Registry</span>. Click its title to open it.</li>
+    </ol>
+    <p>If there is no Animaquina tab, see <a href="#trouble">If something is wrong</a>.</p>
+  </section>
+
+  <section class="step" id="s-modes" data-title="Basic and Advanced mode">
+    <div class="step-head"><span class="num"></span><h3>Learn the Basic and Advanced modes</h3></div>
+    <p>The <span class="ui">Robot Registry</span> panel has a drop-down in its title bar that reads <span class="ui">Basic</span> or <span class="ui">Advanced</span>.</p>
+    <ul>
+      <li><strong>Basic</strong> shows the everyday panels: Setup, Info and Export.</li>
+      <li><strong>Advanced</strong> adds tuning and checking tools. The one you need here is <span class="ui">Simulation</span>, which moves the arm to a target point (step 10).</li>
+    </ul>
+    <p>The mode is saved in each Blender file.</p>
+  </section>
+
+  <section class="step" id="s-concepts" data-title="How Animaquina sees a robot">
+    <div class="step-head"><span class="num"></span><h3>Understand how Animaquina sees a robot</h3></div>
+    <p>You won't build any of this for the course, but it helps to know what the station file contains.</p>
+    <table>
+      <tr><th>Part</th><th>What it is</th></tr>
+      <tr><td>Robot slot</td><td>One entry in <span class="ui">Robot Registry</span>. It holds the robot type and model, which objects make up the robot, and settings for export and connection.</td></tr>
+      <tr><td>Rig</td><td>A Blender collection with the arm in it. Inside is an armature with one bone per joint, <code>joint_1</code> to <code>joint_6</code>, and the arm's meshes attached to those bones.</td></tr>
+      <tr><td>Base</td><td>An empty that marks the robot's base frame. Positions in exported programs are measured from it.</td></tr>
+      <tr><td>TCP</td><td>The tool centre point, the point on the tool that the robot moves. Here it is the centre of the gripper's fingertips.</td></tr>
+      <tr><td>Target</td><td>An empty you move around. Animaquina makes the TCP follow it.</td></tr>
+    </table>
+    <p>On a new project you would download Animaquina's robot library, drag a robot into the scene, click <span class="ui">Add Robot</span> and fill in <span class="ui">Setup</span>. The station file has all of this done, so in Part 2 you only open it.</p>
+  </section>
+</div>
+
+<!-- ============ PART 2 ============ -->
+<div class="part" id="part-2">
+  <p class="eyebrow">Part 2</p>
+  <h2>Use the station file</h2>
+  <p class="intro">The station file, <code>ur10e_station_twin.blend</code>, is a digital twin of one lab robot station: a Universal Robots UR10e on its stand, a Robotiq 2F-140 gripper and the plywood work surface. It is the same arm the bridge drives.</p>
+
+  <section class="step" id="s-open" data-title="Open the station file">
+    <div class="step-head"><span class="num"></span><h3>Open the station file</h3></div>
+    <ol>
+      <li><a href="downloads/ur10e-station-twin.zip">Download the station file</a>, unzip it, and put <code>ur10e_station_twin.blend</code> in your own project folder. Work on a copy, so you can always go back to the original.</li>
+      <li>In Blender, choose <span class="ui">File &gt; Open</span> and open it.</li>
+      <li>The sidebar opens on the Animaquina tab. If it doesn't, press <kbd>N</kbd> over the viewport and click <span class="ui">Animaquina</span>.</li>
+    </ol>
+    <p>The arm starts with the gripper pointing straight down over the table, with the fingertips in the middle of the orange workspace box. This is the bridge's home position.</p>
+  </section>
+
+  <section class="step" id="s-check" data-title="Check the robot setup">
+    <div class="step-head"><span class="num"></span><h3>Check the robot setup</h3></div>
+    <ol>
+      <li>Open <span class="ui">Robot Registry</span>. It lists one robot, <strong>UR10e station</strong>. Click it so it is highlighted.</li>
+      <li>Open <span class="ui">Setup</span> below it and check these values:
+        <table>
+          <tr><th>Field</th><th>Should read</th></tr>
+          <tr><td>Robot Type</td><td>Universal Robots</td></tr>
+          <tr><td>Model</td><td>UR10</td></tr>
+          <tr><td>Rig Collection</td><td><code>UR10e_twin</code></td></tr>
+        </table>
+      </li>
+    </ol>
+    <div class="callout note">
+      <p><strong>Why UR10 and not UR10e?</strong> Animaquina has one UR10 entry for both robots. It only tells Animaquina which way each joint turns. The arm's real sizes come from the UR10e meshes in the file.</p>
+    </div>
+    <p>You don't need to change anything here.</p>
+  </section>
+
+  <section class="step" id="s-joints" data-title="Pose the arm with joint angles">
+    <div class="step-head"><span class="num"></span><h3>Pose the arm with joint angles</h3></div>
+    <p>This is called forward kinematics: you set each joint's angle, and the arm follows.</p>
+    <ol>
+      <li>Open the <span class="ui">Info</span> panel.</li>
+      <li>Under <span class="ui">Joints (deg)</span>, click a field and type an angle in degrees, or drag left and right on it.</li>
+      <li>The arm and gripper move as you change the values.</li>
+    </ol>
+    <table>
+      <tr><th>Joint</th><th>Name</th><th>Start angle</th></tr>
+      <tr><td>J1</td><td>Base</td><td class="num">74.46</td></tr>
+      <tr><td>J2</td><td>Shoulder</td><td class="num">-95.58</td></tr>
+      <tr><td>J3</td><td>Elbow</td><td class="num">103.62</td></tr>
+      <tr><td>J4</td><td>Wrist 1</td><td class="num">-98.04</td></tr>
+      <tr><td>J5</td><td>Wrist 2</td><td class="num">-90.00</td></tr>
+      <tr><td>J6</td><td>Wrist 3</td><td class="num">164.46</td></tr>
+    </table>
+    <p>The angles use the same order, signs and zero position as the robot's teach pendant. To go back to the start, type the start angles again.</p>
+    <div class="callout tip">
+      <strong>Joint limits are not enforced.</strong>
+      <p>The real UR10e's joints turn ±360°, except the elbow (J3) at ±180°. Animaquina lets you type any angle, and does not check whether the arm hits itself, the stand or the table. Watch for that yourself.</p>
+    </div>
+  </section>
+
+  <section class="step" id="s-ik" data-title="Move the gripper to a point">
+    <div class="step-head"><span class="num"></span><h3>Move the gripper to a point</h3></div>
+    <p>This is called inverse kinematics (IK): you place the target, and Animaquina works out the joint angles. It does this on a see-through copy of the arm.</p>
+    <ol>
+      <li>In the <span class="ui">Robot Registry</span> title bar, switch the drop-down from <span class="ui">Basic</span> to <span class="ui">Advanced</span>.</li>
+      <li>Open <span class="ui">Simulation</span>. Leave <span class="ui">Mode</span> on <span class="ui">Blender IK</span> and click <span class="ui">Set Simulation</span>. A see-through copy called <code>UR10e_sim</code> appears.</li>
+      <li>Select <code>UR10e_twin_target</code>: the large axes at the fingertips. Clicking it in the viewport works, or click its name in the Outliner at the top right.</li>
+      <li>Move it. Press <kbd>G</kbd> to grab, then <kbd>X</kbd>, <kbd>Y</kbd> or <kbd>Z</kbd> to move along one axis. Type a distance in metres if you want, then press <kbd>Enter</kbd>. Press <kbd>R</kbd> instead of <kbd>G</kbd> to rotate.</li>
+      <li>The copy follows. Its fingertips sit on the target, and the gripper points along the target's blue (Z) axis.</li>
+      <li>When you are done, click <span class="ui">Clear Simulation</span> to remove the copy.</li>
+    </ol>
+    <p>You can also type an exact position. With the target selected, open the sidebar's <span class="ui">Item</span> tab and type into <span class="ui">Location</span>.</p>
+    <div class="callout note">
+      <p>The copy starts from the pose the arm had when you clicked Set Simulation. It does not change the arm's joint angles in the Info panel. If you change the joint angles, click <span class="ui">Clear Simulation</span> and then <span class="ui">Set Simulation</span> again.</p>
+    </div>
+  </section>
+
+  <section class="step" id="s-frames" data-title="Read positions in robot units">
+    <div class="step-head"><span class="num"></span><h3>Read positions the way the robot does</h3></div>
+    <p>The file is set up so that Blender's coordinates are the robot's coordinates.</p>
+    <ul>
+      <li><strong>Blender's world origin is the robot's base frame.</strong> It sits on the arm's mounting flange. A point at (x, y, z) in Blender is the same (x, y, z) in metres for the robot. The large axes at the base, <code>UR10e_twin_base</code>, mark this frame.</li>
+      <li><strong>Directions.</strong> +Z points up. +Y points along the base cable, and the controller box is on the +X side.</li>
+      <li><strong>Heights.</strong> The arm's flange is at z = 0. The top of the work surface is at <strong>z = 0.052 m</strong>, and the floor is at z = -0.737 m.</li>
+      <li><strong>The TCP</strong> is the centre of the open fingertip pads, 0.194 m out from the tool flange.</li>
+    </ul>
+    <div class="callout tip">
+      <strong>Blender uses metres. The bridge uses centimetres.</strong>
+      <p>The bridge's messages, settings and status window use centimetres and degrees, in this same frame. Multiply Blender's numbers by 100. The home position (0, -0.65, 0.4) m in Blender is (0, -65, 40) cm for the bridge.</p>
+    </div>
+  </section>
+
+  <section class="step" id="s-box" data-title="Work inside the workspace box">
+    <div class="step-head"><span class="num"></span><h3>Work inside the workspace box</h3></div>
+    <p>The orange wireframe, <code>Bridge_workspace_box</code>, is the box the bridge keeps the fingertips in. It comes from the bridge's settings file.</p>
+    <table>
+      <tr><th></th><th>x</th><th>y</th><th>z</th></tr>
+      <tr><td>Lowest corner</td><td class="num">-0.40 m</td><td class="num">-0.90 m</td><td class="num">0.15 m</td></tr>
+      <tr><td>Highest corner</td><td class="num">0.40 m</td><td class="num">-0.40 m</td><td class="num">0.65 m</td></tr>
+    </table>
+    <p>The bridge moves any target outside this box to the nearest point inside it. If you design motion in Blender for the bridge, keep the target inside the box, or the robot will not go where you planned.</p>
+    <p>The box, the stand and the work surface can't be selected, so you can't move them by accident.</p>
+    <div class="callout warn">
+      <p>The box only concerns the fingertip point. The rest of the arm, such as the elbow and wrists, can still be outside it. The box does not limit the robot.</p>
+    </div>
+  </section>
+
+  <section class="step" id="s-export" data-title="Export a robot program">
+    <div class="step-head"><span class="num"></span><h3>Export a robot program</h3></div>
+    <p>Animaquina can turn a mesh into a URScript program: the robot language Universal Robots arms run. Each vertex becomes one point on the path, in vertex order. Exporting needs no robot.</p>
+    <p>A circle is a simple first path, because its vertices are already in order around it.</p>
+    <ol>
+      <li>Move the mouse over the viewport and press <kbd>Shift</kbd> + <kbd>A</kbd>, then choose <span class="ui">Mesh &gt; Circle</span>.</li>
+      <li>In the <span class="ui">Add Circle</span> box that appears at the bottom left, set <span class="ui">Radius</span> to <code>0.1 m</code>, and <span class="ui">Location</span> to X <code>0</code>, Y <code>-0.65</code>, Z <code>0.3</code>. That puts it inside the box, 25 cm above the table.</li>
+      <li>Keep the circle selected. In the Animaquina tab, open <span class="ui">Export</span> and then <span class="ui">Universal Robots</span>.</li>
+      <li>Click <span class="ui">Export Program (.script + .urp)</span>.</li>
+      <li>Open a <span class="ui">Text Editor</span> area (or the <span class="ui">Scripting</span> workspace tab at the top) and pick the new program from its drop-down to read it.</li>
+    </ol>
+    <p>The program starts by moving the joints to the start pose. Then it makes one straight-line move (<code>movel</code>) per vertex, with the gripper pointing straight down. Positions are in metres, in the robot base frame.</p>
+    <div class="callout warn">
+      <strong>An exported program is a draft.</strong>
+      <p>Animaquina does not check it against the box, the table, the stand or the arm itself. Before anything runs on an arm, it must be reviewed with lab staff and tried in the robot simulator (URSim).</p>
+    </div>
+  </section>
+
+  <section class="step" id="s-bridge" data-title="Animaquina and the bridge">
+    <div class="step-head"><span class="num"></span><h3>Know how Animaquina and the bridge fit together</h3></div>
+    <p>Animaquina can also connect to a robot and drive it live. This guide stops short of that on purpose. Before you plan around it, know the following:</p>
+    <ul>
+      <li><strong>Animaquina talks to the robot itself.</strong> It does not go through the bridge, so the bridge's box, speed limits and other checks do not apply to what Animaquina sends.</li>
+      <li><strong>One controller, one client.</strong> A UR controller accepts one control connection at a time. The bridge and an Animaquina live link can't drive the same arm at once.</li>
+      <li><strong>No robot address is saved in the file.</strong> Connecting to an arm is a lab decision, made with the lab staff and the lab's setup checks.</li>
+    </ul>
+    <p>For most course projects, use Blender to plan and look, and the bridge to move the robot.</p>
+  </section>
+</div>
+
+<!-- ============ REFERENCE ============ -->
+<div class="part" id="reference">
+  <p class="eyebrow">Reference</p>
+  <h2>Reference</h2>
+  <h3 id="saved">What the file has set</h3>
+  <p class="intro">These are already set in the station file. You don't need to change them.</p>
+  <table>
+    <tr><th>Setting</th><th>Value</th><th>Why</th></tr>
+    <tr><td>Robot type, model</td><td>Universal Robots, UR10</td><td>Sets which way each joint turns</td></tr>
+    <tr><td>Rig collection</td><td><code>UR10e_twin</code></td><td>Where Animaquina finds the arm, TCP and target</td></tr>
+    <tr><td>Has Tool</td><td>On</td><td>The IK aims the fingertips, not the bare flange</td></tr>
+    <tr><td>Home joints</td><td>The start pose</td><td>Exported programs start with a joint move here</td></tr>
+    <tr><td>Export orientation</td><td>A 180, B 0, C 0</td><td>Tool points straight down, as with the bridge</td></tr>
+    <tr><td>Export TCP</td><td>0.194 m along Z, Custom Tool off</td><td>Programs use the TCP set on the robot's pendant</td></tr>
+    <tr><td>Puppet Mode boundary</td><td><code>Bridge_workspace_box</code></td><td>Matches the bridge's box</td></tr>
+    <tr><td>Robot address (IP)</td><td>Empty</td><td>Nothing connects</td></tr>
+  </table>
+
+  <h3 style="margin-top:28px">What is in the scene</h3>
+  <table>
+    <tr><th>Collection</th><th>Contents</th></tr>
+    <tr><td><code>UR10e_twin</code></td><td>The arm: base frame, armature, link meshes, gripper coupling, Robotiq gripper, and the <code>UR10e_twin_tcp</code> and <code>UR10e_twin_target</code> empties</td></tr>
+    <tr><td><code>Stand</code></td><td>The stand and controller, as one fixed mesh</td></tr>
+    <tr><td><code>Worksurface</code></td><td>The plywood table. <code>Worksurface_dims</code> (dimensions and a reach circle) is hidden; click its eye in the Outliner to show it.</td></tr>
+    <tr><td><code>Bridge_limits</code></td><td><code>Bridge_workspace_box</code></td></tr>
+  </table>
+  <p>The gripper fingers don't move in the file. The small axes at the fingertips, <code>UR10e_twin_tcp</code>, show where a connected robot reports its TCP. Offline they stay where they were saved and don't follow the joints.</p>
+
+  <h3 id="trouble">If something is wrong</h3>
+  <dl class="faq">
+    <dt>There is no Animaquina tab in the sidebar.</dt>
+    <dd>Check that you are on Blender 5.2 or newer. In <span class="ui">Edit &gt; Preferences &gt; Add-ons</span>, check that Animaquina is listed and ticked. If you unzipped the download, install the zip file itself instead. Restart Blender after installing.</dd>
+    <dt>The Robot Registry is empty.</dt>
+    <dd>Animaquina was probably turned on after the file was opened. Open the file again with <span class="ui">File &gt; Open Recent</span>.</dd>
+    <dt>I can't find Set Simulation.</dt>
+    <dd>Switch the drop-down in the Robot Registry title bar to <span class="ui">Advanced</span>.</dd>
+    <dt>The see-through copy doesn't follow the target.</dt>
+    <dd>Make sure you are moving <code>UR10e_twin_target</code>, not an object inside <code>UR10e_sim</code>. If it still sticks, click <span class="ui">Clear Simulation</span> and then <span class="ui">Set Simulation</span>. A target far outside the arm's reach can't be met; the copy stretches toward it instead.</dd>
+    <dt>The arm flipped into a strange pose.</dt>
+    <dd>Type the start angles into the Info panel to get back to the start. With IK, move the target in smaller steps.</dd>
+    <dt>I can't select the table or the box.</dt>
+    <dd>That is on purpose. To select one, open the Outliner's filter menu (the funnel icon), turn on the arrow icon for <span class="ui">Selectable</span>, and click the arrow next to the object.</dd>
+    <dt>Something else.</dt>
+    <dd>Animaquina's own user guide is in its <a href="https://github.com/luigipacheco/animaquina">GitHub repository</a>, and its authors run a Discord for help. For anything to do with the lab robots, ask the lab staff.</dd>
+  </dl>
+
+  <h3 id="maintainers">Rebuilding the file</h3>
+  <details>
+    <summary>For course staff: rebuild and check the station file</summary>
+    <p>The station file is built by a script from the lab's 3D files. It reads the workspace box from the bridge's example settings, <code>config/arm-a.example.toml</code>, so rebuild after that changes. Run these from the <code>3dfiles/</code> folder of the repository, with Animaquina installed in Blender.</p>
+    <p>Build the file and the preview image:</p>
+    <div class="code"><pre>/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P scripts/build_animaquina_twin.py -- ur10e_with_worksurface.blend animaquina/ur10e_station_twin.blend animaquina/preview.png</pre></div>
+    <p>Check the result. This opens the file with Animaquina and tests the robot slot, the joint angles against the UR10e's kinematics, the IK and URScript export. It never connects to a robot.</p>
+    <div class="code"><pre>/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P scripts/check_animaquina_twin.py -- animaquina/ur10e_station_twin.blend</pre></div>
+    <p>To install Animaquina for the build without opening Blender's Preferences:</p>
+    <div class="code"><pre>/Applications/Blender.app/Contents/MacOS/Blender -b --command extension install-file -r user_default --enable animaquina/dist/animaquina-0.1.0.zip</pre></div>
+    <p>More detail is in <code>3dfiles/animaquina/README.md</code>.</p>
+  </details>
+
+  <h3 id="credits">Credits</h3>
+  <p>Animaquina is by Luis Pacheco, GPL-3.0. The UR10e meshes are Universal Robots' official models (BSD-3-Clause), and the gripper and coupling are Robotiq's CAD. Tested with Blender 5.2.0 LTS and Animaquina 0.1.0 beta (commit <code>ebfb217</code>).</p>
+</div>
+</main>
+</div>
+
+<footer class="site-footer"><div class="inner">
+  UR Robot Bridge, for the Digital Futures program at OCAD University. Not a safety system.
+  Source and issues on <a href="https://github.com/DigitalFuturesOCADU/ur-robot-bridge">GitHub</a>.
+</div></footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

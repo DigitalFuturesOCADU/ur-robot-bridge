@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Messages: UR Robot Bridge</title>
+<link rel="icon" href="assets/img/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-page="messages">
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="index.html">UR Robot Bridge</a>
+    <button class="menu-button" type="button" aria-expanded="false">Menu</button>
+    <nav aria-label="Site">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="simulator.html">Simulator</a>
+      <a href="using.html">Using the bridge</a>
+      <a href="messages.html" aria-current="page">Messages</a>
+      <a href="examples.html">Examples</a>
+      <a href="make.html">Make your own</a>
+      <a href="how-it-works.html">How it works</a>
+      <a href="animaquina.html">Animaquina</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+<nav class="toc"></nav>
+<main>
+<header class="hero">
+  <h1>Messages</h1>
+  <p class="lede">Every message the bridge reads and sends, on one page.</p>
+  <p>Positions are in centimetres, in the pendant's Base frame. Angles are in degrees from fingers down. Speeds and amounts are from 0 to 1.</p>
+</header>
+
+<section>
+  <h2 id="send">Send</h2>
+  <h3 id="motion">Motion</h3>
+  <div class="table-wrap"><table>
+    <tr><th>Address</th><th>Arguments</th><th>What it does</th></tr>
+    <tr><td><code>/move</code></td><td>x y z, then optionally yaw, or yaw tilt_x tilt_y, then optionally speed</td><td>Go to one point in a straight line and stop there. 5 cm/s without a speed. Speed 1 is 25 cm/s.</td></tr>
+    <tr><td><code>/target</code></td><td>x y z, then optionally yaw, or yaw tilt_x tilt_y</td><td>Follow a live stream of points. Send 20 to 60 a second, or the arm pauses.</td></tr>
+    <tr><td><code>/look</code></td><td>look point x y z, distance, optionally roll</td><td>Reach toward the look point and point the look axis at it from that far away, like a desk lamp. Stream it like <code>/target</code>.</td></tr>
+    <tr><td><code>/look/axis</code></td><td>axis (<code>+x</code> <code>-x</code> <code>+y</code> <code>-y</code> <code>+z</code> <code>-z</code>), optionally object length</td><td>Which tool axis looks, and how far your object reaches past the gripper tip. Only while the arm is still.</td></tr>
+    <tr><td><code>/pose</code></td><td>name, optionally speed</td><td>Go to a pose saved in the window.</td></tr>
+    <tr><td><code>/clip/play</code></td><td>name, optionally speed as a share of the recorded speed</td><td>Play a clip saved in the window.</td></tr>
+    <tr><td><code>/clip/stop</code></td><td></td><td>Stop a clip and hold.</td></tr>
+  </table></div>
+
+  <h3 id="stop-resume">Stop and resume</h3>
+  <div class="table-wrap"><table>
+    <tr><th>Address</th><th>Arguments</th><th>What it does</th></tr>
+    <tr><td><code>/stop</code></td><td></td><td>Stop the arm.</td></tr>
+    <tr><td><code>/resume</code></td><td></td><td>Clear a stop your own <code>/stop</code> made. A stop from the window or the robot is cleared in the window.</td></tr>
+  </table></div>
+
+  <h3 id="gripper">Gripper</h3>
+  <div class="table-wrap"><table>
+    <tr><th>Address</th><th>Arguments</th><th>What it does</th></tr>
+    <tr><td><code>/gripper</code></td><td>amount (0 open, 1 closed), optionally speed and force</td><td>Move the fingers. 0.4 is 40% closed.</td></tr>
+    <tr><td><code>/gripper/open</code>, <code>/gripper/close</code></td><td>optionally speed and force</td><td>Open or close fully.</td></tr>
+  </table></div>
+
+  <h3 id="workspace">Working area</h3>
+  <div class="table-wrap"><table>
+    <tr><th>Address</th><th>Arguments</th><th>What it does</th></tr>
+    <tr><td><code>/workspace</code></td><td></td><td>Ask for the working area.</td></tr>
+    <tr><td><code>/workspace/set</code></td><td>two corners, x y z and x y z</td><td>Make the working area smaller, at least 5 cm each way. Only while the arm is still, with the tool inside it.</td></tr>
+    <tr><td><code>/workspace/reset</code></td><td></td><td>Back to the area set in the window, or the full box.</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <h2 id="receive">Receive</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Address</th><th>Arguments</th><th>When</th></tr>
+    <tr><td><code>/status</code></td><td>text</td><td>When something changes, and in reply to every message but <code>/target</code> and <code>/look</code>. For example <code>Moving to ...</code>, <code>Arrived at ...</code>, <code>At pose: "name"</code>, <code>Cannot move: ...</code>, <code>Error: ...</code></td></tr>
+    <tr><td><code>/state</code></td><td>x y z, mode, busy (0 or 1), yaw, tilt_x, tilt_y</td><td>30 times a second. Mode is <code>idle</code>, <code>move</code>, <code>approach</code>, <code>follow</code>, <code>paused</code>, <code>clip</code>, <code>record</code> or <code>stopped</code>.</td></tr>
+    <tr><td><code>/gripper/state</code></td><td>amount (0 to 1), then holding, moving, ready (each 0 or 1)</td><td>With <code>/state</code>, when a gripper answers.</td></tr>
+    <tr><td><code>/workspace</code></td><td>min x y z, max x y z</td><td>When a WebSocket sender connects, and in reply to <code>/workspace</code>, <code>/workspace/set</code> and <code>/workspace/reset</code>.</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <h2 id="connecting">Connecting</h2>
+  <h3 id="websocket">WebSocket</h3>
+  <p>For p5.js, three.js, Unity and anything in a browser. Connect to <code>ws://localhost:8765/ws</code>. Each message is JSON with an address and a list of arguments, both ways.</p>
+  <div class="code"><pre>const socket = new WebSocket("ws://localhost:8765/ws");
+socket.onopen = () =&gt; {
+  socket.send(JSON.stringify({ address: "/move", args: [10, -65, 40] }));
+};
+socket.onmessage = (event) =&gt; {
+  const msg = JSON.parse(event.data);
+  if (msg.address === "/status") console.log(msg.args[0]);
+};</pre></div>
+  <p>Pages opened from disk, pages on <code>localhost</code>, and the p5.js web editor may connect. Other websites are refused.</p>
+
+  <h3 id="osc">OSC</h3>
+  <p>For Processing, TouchDesigner, Blender, Max and Python. Send to port 9000 on <code>127.0.0.1</code>. The bridge sends <code>/state</code> and <code>/status</code> back to port 9001.</p>
+  <div class="code"><pre>from pythonosc.udp_client import SimpleUDPClient
+
+SimpleUDPClient("127.0.0.1", 9000).send_message("/move", [10, -65, 40])</pre></div>
+  <p>Only one program can listen on port 9001 at a time. OSC has no connection, so the bridge does not send the working area when you start. Send <code>/workspace</code> and it replies.</p>
+  <p>Send x, y and z together, as one message with three numbers. A tool that sends each value as its own address, such as TouchDesigner's OSC Out CHOP, does not work.</p>
+
+  <h3 id="http">From a browser address bar</h3>
+  <p><code>http://localhost:8765/status</code> gives the bridge's whole state as JSON. It is useful for checking that the bridge is running.</p>
+</section>
+
+<section>
+  <h2 id="replies">Common replies</h2>
+  <dl class="faq">
+    <dt><code>Moving to [x, y, z] cm at 5 cm/s, held to the box</code></dt>
+    <dd>The point was outside the box, so the bridge goes to the nearest point on its face instead.</dd>
+    <dt><code>Cannot move: ...</code></dt>
+    <dd>The arm cannot reach the point at that angle, or a joint would pass its range. The arm does not start. Try a point closer to the middle of the box, or a smaller angle.</dd>
+    <dt><code>Cannot resume: Stopped at the window or by the robot ...</code></dt>
+    <dd>Only the window's Resume clears that stop.</dd>
+    <dt>Rejected jumps go up in the window, and the arm pauses</dt>
+    <dd>Your targets jump more than 5 cm. Send smaller steps, more often.</dd>
+    <dt>The status line says Paused</dt>
+    <dd>No target came for a quarter of a second. Send steadily, or this is what you want: the arm waits.</dd>
+  </dl>
+</section>
+</main>
+</div>
+
+<footer class="site-footer"><div class="inner">
+  UR Robot Bridge, for the Digital Futures program at OCAD University. Not a safety system.
+  Source and issues on <a href="https://github.com/DigitalFuturesOCADU/ur-robot-bridge">GitHub</a>.
+</div></footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Examples: UR Robot Bridge</title>
+<link rel="icon" href="assets/img/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-page="examples">
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="index.html">UR Robot Bridge</a>
+    <button class="menu-button" type="button" aria-expanded="false">Menu</button>
+    <nav aria-label="Site">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="simulator.html">Simulator</a>
+      <a href="using.html">Using the bridge</a>
+      <a href="messages.html">Messages</a>
+      <a href="examples.html" aria-current="page">Examples</a>
+      <a href="make.html">Make your own</a>
+      <a href="how-it-works.html">How it works</a>
+      <a href="animaquina.html">Animaquina</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+<nav class="toc"></nav>
+<main>
+<header class="hero">
+  <h1>Examples</h1>
+  <p class="lede">Finished senders for every tool. Run them, read them, and take what you need.</p>
+  <p>Open UR Robot Bridge first. On a laptop without an arm it runs the fake robot, and every example works with it. Each download has a README with the details.</p>
+  <p><a class="button" href="downloads/examples.zip">Download every example</a></p>
+</header>
+
+<section>
+  <h2 id="which">Which one to read</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Tool</th><th>Example</th><th>What it shows</th><th>Over</th></tr>
+    <tr><td>p5.js</td><td><a href="#p5js">send one point</a></td><td>One <code>/move</code>, and the bridge's replies</td><td>WebSocket</td></tr>
+    <tr><td>p5.js</td><td><a href="#p5js">slow generator</a></td><td>A new point every two seconds</td><td>WebSocket</td></tr>
+    <tr><td>p5.js</td><td><a href="#p5js">follow mouse</a></td><td>Streaming <code>/target</code> from the mouse</td><td>WebSocket</td></tr>
+    <tr><td>Processing</td><td><a href="#processing">follow mouse</a></td><td>The same, over OSC</td><td>OSC</td></tr>
+    <tr><td>TouchDesigner</td><td><a href="#touchdesigner">follow noise</a></td><td>A Noise CHOP streamed as <code>/target</code></td><td>OSC</td></tr>
+    <tr><td>Unity</td><td><a href="#unity">follow object</a></td><td>The tool follows a GameObject</td><td>WebSocket</td></tr>
+    <tr><td>Blender</td><td><a href="#blender">play animation</a></td><td>An animated object's path, checked, then played</td><td>OSC</td></tr>
+    <tr><td>Python</td><td><a href="#python">send points, figure eight</a></td><td>Points one at a time, and a streamed figure eight</td><td>OSC</td></tr>
+    <tr><td>three.js</td><td><a href="#threejs">drag target</a></td><td>Drag a target in 3D</td><td>WebSocket</td></tr>
+  </table></div>
+  <p>New to this? Start with the p5.js examples in order. They go from one point, to a slow series of points, to a live stream, which are the three ways a program moves the arm.</p>
+</section>
+
+<section>
+  <h2 id="p5js">p5.js</h2>
+  <p><a href="downloads/examples-p5js.zip">Download the p5.js examples</a>. Open a folder's <code>index.html</code> in a browser, or paste its <code>sketch.js</code> into the <a href="https://editor.p5js.org">p5.js editor</a> set to p5.js 2.x. In each, the canvas is the box seen from above, with screen right as +x and screen up as +y. The orange ring is what you sent, the green dot is where the tool is.</p>
+  <h3 id="send-one-point">Send one point</h3>
+  <p>Type x, y and z, or click the canvas, and press Send /move. The bridge's replies show at the bottom: <code>Moving to ...</code>, then <code>Arrived at ...</code>, or <code>Cannot move:</code> with the reason. The speed slider is a share of the 25 cm/s cap.</p>
+  <h3 id="slow-generator">Slow generator</h3>
+  <p>Press Start, and it sends a new <code>/move</code> every two seconds, on a ring in the middle of the box. Any program that makes points over time, from a timer, a dataset or a slow sensor, can work this way. Change <code>EVERY_MS</code>, <code>SPEED</code>, <code>POINTS</code> and <code>RADIUS</code> at the top, or replace <code>pointAt()</code>.</p>
+  <p>A new <code>/move</code> replaces the one under way. To be sure each point is reached, send the next one when <code>/status</code> says <code>Arrived</code>.</p>
+  <h3 id="follow-mouse">Follow mouse</h3>
+  <p>Move the mouse over the canvas and the tool follows. Move it off the canvas and the targets stop, so the arm pauses. Space or Stop stops it, R or Resume clears that stop. Set <code>BOX_MIN</code> and <code>BOX_MAX</code> at the top to the box in your bridge window.</p>
+</section>
+
+<section>
+  <h2 id="processing">Processing</h2>
+  <p><a href="downloads/examples-processing.zip">Download the Processing example</a>. It is the p5.js follow mouse, over OSC.</p>
+  <ol>
+    <li>Install the <strong>oscP5</strong> library: <span class="ui">Sketch &gt; Import Library &gt; Manage Libraries</span>, search for oscP5, Install.</li>
+    <li>Open <code>follow_mouse/follow_mouse.pde</code> and press Run.</li>
+    <li>Move the mouse over the window. The mouse wheel or the arrow keys set the height.</li>
+  </ol>
+  <p>OSC has no connection, so the sketch sends <code>/workspace</code> every 2 seconds until the bridge replies with its box. Close other OSC programs first. Only one can listen on port 9001.</p>
+</section>
+
+<section>
+  <h2 id="touchdesigner">TouchDesigner</h2>
+  <p><a href="downloads/examples-touchdesigner.zip">Download the TouchDesigner example</a>. A Noise CHOP wanders slowly around the working area, and the tool follows it, sent as <code>/target</code> 30 times a second while <strong>drive</strong> is on.</p>
+  <ol>
+    <li>Drag <code>follow_noise.tox</code> into the network. It needs TouchDesigner 2025.33070 or newer.</li>
+    <li>Go inside it with <kbd>i</kbd>. The <code>robot</code> table shows the box, the mode and the tool position within a couple of seconds.</li>
+    <li>Click <strong>drive</strong>. The tool approaches slowly, then follows the noise.</li>
+  </ol>
+  <p>The Noise CHOP's Period sets how slowly it wanders. To follow something else, change <code>next_target()</code> in the <code>send_target</code> DAT. It returns <code>[x, y, z]</code> in centimetres, or <code>None</code> to pause. The README also builds the network by hand, operator by operator.</p>
+  <p><strong>Send x, y and z in one message.</strong> The OSC Out DAT's <code>sendOSC()</code> does, as <code>send_target</code> shows. An OSC Out CHOP sends each channel on its own address, which the bridge does not read.</p>
+</section>
+
+<section>
+  <h2 id="unity">Unity</h2>
+  <p><a href="downloads/examples-unity.zip">Download the Unity example</a>. The tool follows a GameObject while you move it in Play mode. For Unity 2022.3 LTS and Unity 6, in the Editor and desktop builds, not WebGL.</p>
+  <ol>
+    <li>Copy <code>Assets/UrBridge</code> into your project's <code>Assets</code> folder.</li>
+    <li>Make an empty GameObject named <code>RobotBase</code> at the origin.</li>
+    <li>Add <strong>UrBridgeClient</strong> and <strong>FollowTransform</strong> to a GameObject, and fill FollowTransform's Bridge, Robot Base and Target slots.</li>
+    <li>Press Play, tick <strong>Drive</strong>, and move the target slowly.</li>
+  </ol>
+  <p>Unity is Y up and left-handed, in metres. The scripts swap Y and Z and multiply by 100. With <code>RobotBase</code> at the origin, the lab's box is x -0.4 to 0.4, y (up) 0.15 to 0.65 and z -0.9 to -0.4 in Unity metres. The README says how to turn <code>RobotBase</code> to match the room.</p>
+</section>
+
+<section>
+  <h2 id="blender">Blender</h2>
+  <p><a href="downloads/examples-blender.zip">Download the Blender example</a>. Animate an object, then play that motion on the tool. For Blender 4.2 and later.</p>
+  <ol>
+    <li>Add an object named <code>Target</code> and animate its position inside the box. In Blender metres the lab's box is x -0.4 to 0.4, y -0.9 to -0.4 and z 0.15 to 0.65.</li>
+    <li>Open <code>play_to_robot.py</code> in the Text Editor and press <span class="ui">Run Script</span>.</li>
+    <li>In the 3D View press <kbd>N</kbd>, open the <span class="ui">UR Bridge</span> tab, and press <span class="ui">Start</span>.</li>
+  </ol>
+  <p>It samples the path 30 times a second, checks it against the bridge's box and the 5 cm step limit, moves to the start with <code>/move</code>, then streams the rest as <code>/target</code> while the viewport plays. A path that would be refused is refused before anything moves, with the time and place.</p>
+  <p>Blender and the robot are both Z up and right-handed, so no axes swap. For posing the real arm in Blender, with its joints, see <a href="animaquina.html">Animaquina</a>.</p>
+</section>
+
+<section>
+  <h2 id="python">Python</h2>
+  <p><a href="downloads/examples-python.zip">Download the Python examples</a>. They use <a href="https://pypi.org/project/python-osc/">python-osc</a>. With <a href="https://docs.astral.sh/uv/">uv</a> installed, in the folder:</p>
+  <div class="code"><pre>uv run --with python-osc python send_points.py</pre></div>
+  <div class="code"><pre>uv run --with python-osc python figure_eight.py</pre></div>
+  <ul>
+    <li><code>send_points.py</code> sends a list of points with <code>/move</code>, waiting for <code>Arrived</code> before each next one.</li>
+    <li><code>figure_eight.py</code> asks for the box, moves to the start of a figure eight in its middle, then streams <code>/target</code> 30 times a second. <kbd>Ctrl</kbd> <kbd>C</kbd> sends <code>/stop</code>.</li>
+  </ul>
+</section>
+
+<section>
+  <h2 id="threejs">three.js</h2>
+  <p><a href="downloads/examples-threejs.zip">Download the three.js example</a>. A 3D view of the working area. Drag the orange sphere with its arrows, tick <strong>Drive</strong>, and the tool follows.</p>
+  <p>The page loads <code>main.js</code> as a module, which browsers refuse from a file opened from disk. Serve the folder instead, for example with VS Code's Live Server extension, or in a terminal in the folder:</p>
+  <div class="code"><pre>python3 -m http.server 8000</pre></div>
+  <p>Then open <code>http://localhost:8000</code>. three.js is Y up, so the page converts once: robot (x, y, z) is three.js (x, -z, y), and one unit is 1 cm. A fast drag is sent in steps of at most 2 cm.</p>
+</section>
+
+<section>
+  <h2 id="what-they-share">What they all do</h2>
+  <ul>
+    <li><strong>Map into the box the bridge reports</strong>, not a range made up in the sketch.</li>
+    <li><strong>Stream at a steady rate</strong>, 30 a second, in small steps.</li>
+    <li><strong>Show what the arm does</strong>, from <code>/state</code> and <code>/status</code>.</li>
+    <li><strong>Have a Stop</strong> that sends <code>/stop</code>, and never send <code>/resume</code> by themselves.</li>
+    <li><strong>Check the screen matches the room.</strong> Each says which way is +x and +y. Check it before using it on an arm.</li>
+  </ul>
+  <p>Ready to make your own? The <a href="make.html">starters</a> do all of this already.</p>
+</section>
+</main>
+</div>
+
+<footer class="site-footer"><div class="inner">
+  UR Robot Bridge, for the Digital Futures program at OCAD University. Not a safety system.
+  Source and issues on <a href="https://github.com/DigitalFuturesOCADU/ur-robot-bridge">GitHub</a>.
+</div></footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

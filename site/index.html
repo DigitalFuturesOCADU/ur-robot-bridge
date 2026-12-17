@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UR Robot Bridge</title>
+<link rel="icon" href="assets/img/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-page="home">
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="index.html">UR Robot Bridge</a>
+    <button class="menu-button" type="button" aria-expanded="false">Menu</button>
+    <nav aria-label="Site">
+      <a href="index.html" aria-current="page">Home</a>
+      <a href="install.html">Install</a>
+      <a href="simulator.html">Simulator</a>
+      <a href="using.html">Using the bridge</a>
+      <a href="messages.html">Messages</a>
+      <a href="examples.html">Examples</a>
+      <a href="make.html">Make your own</a>
+      <a href="how-it-works.html">How it works</a>
+      <a href="animaquina.html">Animaquina</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+<nav class="toc"></nav>
+<main>
+<header class="hero">
+  <h1>UR Robot Bridge</h1>
+  <p class="lede">Move a Universal Robots arm from p5.js, Processing, TouchDesigner, Unity, Blender, Python or three.js. Your program sends short messages. The bridge, an app on the same laptop, turns them into motion inside a box above the table.</p>
+  <figure class="framed">
+    <img src="assets/img/window.png" alt="The UR Robot Bridge window: a status line, a 3D view of the arm inside its workspace box, and cards for trying a point, the working area, looking, the last messages, and poses and clips.">
+    <figcaption>The bridge's window, here following a stream on URSim. It shows what the arm is doing and the box it stays in. Further down, it shows what happened to each message.</figcaption>
+  </figure>
+</header>
+
+<section>
+  <h2 id="what">What it does</h2>
+  <div class="flow" aria-label="Your program sends messages to the bridge, which drives the arm">
+    <div><strong>Your program</strong>A sketch, a patch, a scene or a script. It sends points in centimetres.</div>
+    <span aria-hidden="true">&rarr;</span>
+    <div><strong>UR Robot Bridge</strong>Holds the tool in the box, caps the speed, smooths the motion, and stops when messages stop.</div>
+    <span aria-hidden="true">&rarr;</span>
+    <div><strong>The arm</strong>A UR10e in the lab, URSim on your laptop, or a fake robot drawn in the window.</div>
+  </div>
+  <p>Messages go over WebSocket or OSC, which almost every creative coding tool can send. There are two ways to move:</p>
+  <ul>
+    <li><strong>One point at a time.</strong> <code>/move 10 -65 40</code> goes to a point in a straight line and stops there, like a MoveL on the pendant. The bridge says <code>Arrived</code> when it gets there.</li>
+    <li><strong>A stream.</strong> <code>/target x y z</code>, sent 20 to 60 times a second, and the tool follows. Mouse, camera, sensor, noise, animation: anything that makes points over time.</li>
+  </ul>
+  <p>It can also point the tool at things like a desk lamp, play back poses and motions recorded in the window, and open and close the gripper.</p>
+</section>
+
+<section>
+  <h2 id="not">What it is not</h2>
+  <div class="callout">
+    <strong>The bridge is not a safety system.</strong>
+    <p>It keeps the tool in a box and caps speed, but it runs on a laptop and can be wrong. Safety comes from the robot's own safety settings, the lab's risk assessment, and a person at the arm with the emergency stop. Run new code on the fake robot or URSim first, and on the arm only with an instructor.</p>
+  </div>
+  <p>It drives one Universal Robots e-Series arm. It is made for an OCAD University course where art and design students build experimental human-robot interactions, and it does not drive other brands.</p>
+</section>
+
+<section>
+  <h2 id="start">Where to start</h2>
+  <div class="cards">
+    <a href="install.html"><h3>Install the app</h3><p>Download it and open it. On your own laptop it runs a fake robot, so you can start at once.</p></a>
+    <a href="using.html"><h3>Use the bridge</h3><p>From the pendant to the bridge: coordinates, the window, one point, streams, looking, poses and stopping.</p></a>
+    <a href="examples.html"><h3>Try the examples</h3><p>Finished senders for every tool, from one point to a path animated in Blender.</p></a>
+    <a href="make.html"><h3>Make your own</h3><p>A starter for each tool, and a guide for working with a coding agent.</p></a>
+    <a href="simulator.html"><h3>Run the simulator</h3><p>URSim, Universal Robots' own simulator, with the real pendant, on your laptop.</p></a>
+    <a href="messages.html"><h3>Message reference</h3><p>Every message, its arguments and its replies, on one page.</p></a>
+    <a href="how-it-works.html"><h3>How it works</h3><p>The limits, the smoothing, the watchdog, and why it moves the way it does.</p></a>
+    <a href="animaquina.html"><h3>Animaquina twin</h3><p>Pose and program the lab's arm in Blender with the Animaquina add-on.</p></a>
+  </div>
+</section>
+
+<section>
+  <h2 id="three-robots">Three robots, one app</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Robot</th><th>Where</th><th>What for</th></tr>
+    <tr><td><strong>Fake robot</strong></td><td>Any laptop, with no setup</td><td>Writing and testing your program. It moves exactly as told and draws the arm in the window.</td></tr>
+    <tr><td><strong>URSim</strong></td><td>Your laptop, with Docker Desktop</td><td>Universal Robots' simulator, with the real controller and pendant. It finds reach problems and joint limits the fake robot does not.</td></tr>
+    <tr><td><strong>The UR10e</strong></td><td>The lab, on the arm's own laptop</td><td>The real thing, with an instructor, after the other two.</td></tr>
+  </table></div>
+  <p>Your program does not change between them. The same messages drive all three.</p>
+</section>
+</main>
+</div>
+
+<footer class="site-footer"><div class="inner">
+  UR Robot Bridge, for the Digital Futures program at OCAD University. Not a safety system.
+  Source and issues on <a href="https://github.com/DigitalFuturesOCADU/ur-robot-bridge">GitHub</a>.
+</div></footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

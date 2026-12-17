@@ -36,7 +36,7 @@ The scale of `RobotBase` is ignored.
 - **A far target starts a slow approach.** If the target is far from the tool when you tick Drive, the arm moves to it slowly first, then follows.
 - **Stopping sending pauses the arm.** Untick Drive, or stop Play mode, and the bridge pauses the arm a quarter of a second later.
 - **Points outside the box are held at its nearest face.**
-- `UrBridgeClient` has `Send(address, args...)` for any other message on the [message card](../../../docs/MESSAGE_CARD.md), and a `StatusReceived` event to wait for `Arrived` after a `/move`.
+- `UrBridgeClient` has `Send(address, args...)` for any other message on the [Messages page](https://digitalfuturesocadu.github.io/ur-robot-bridge/messages.html), and a `StatusReceived` event to wait for `Arrived` after a `/move`.
 
 ## How it works
 

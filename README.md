@@ -8,7 +8,7 @@ It is being built for the Human-Robot Collaboration course in the Digital Future
 
 > **Not affiliated with Universal Robots.** This is an independent open-source project. It is not made, endorsed, or supported by Universal Robots A/S. "Universal Robots", "UR", and "PolyScope" are their trademarks.
 
-**Students:** start with the [student guide](docs/STUDENT_GUIDE.md) and the [message card](docs/MESSAGE_CARD.md).
+**Students:** start with the [website](https://digitalfuturesocadu.github.io/ur-robot-bridge/): install, using the bridge, messages, examples, starters and the simulator. Its pages are in [site/](site/).
 
 ## What it does
 
@@ -90,7 +90,7 @@ The bridge can drive URSim, Universal Robots' simulator, in Docker. Install Dock
 uv run python scripts/ursim.py up
 ```
 
-The first start copies URSim's default programs into `ursim/`, which is not committed. Open the pendant at http://localhost:6080/vnc.html, confirm the safety configuration once, and set the TCP to match the config (Installation > General > TCP, Z = 194 mm). Save the installation. Both are kept between runs.
+The first start copies URSim's default programs into `ursim/`, which is not committed. Open the pendant at http://localhost:6080/vnc.html and confirm the safety configuration, once. The script waits for that, then sets URSim's TCP from the example config, powers on, releases the brakes and moves the tool into the box. It uses the same helper as the students' kit, `tools/ursim-kit/ursim_helper.py`, and never confirms the safety configuration itself.
 
 ```bash
 uv run python scripts/ursim.py home     # move the tool into the box
@@ -99,6 +99,19 @@ uv run pytest -m ursim                  # integration tests, these move the simu
 ```
 
 `scripts/ursim.py` also has `status`, `unstop` (clear a protective stop) and `down`.
+
+Students use the URSim kit in [tools/ursim-kit](tools/ursim-kit/) instead, which needs only Docker Desktop and points the packaged app at URSim while it runs. The website's Simulator page walks through it.
+
+### Website
+
+The student website is plain HTML in [site/](site/), sharing `site/assets/site.css` and `site/assets/site.js`. To build its downloads (the URSim kit, the Animaquina station twin, and each example and starter, zipped into `site/downloads/`) and look at it:
+
+```bash
+uv run python scripts/build_site.py
+uv run python -m http.server -d site 8000
+```
+
+`.github/workflows/pages.yml` publishes it to GitHub Pages on a push to `main`. `site/animaquina.html` is made from the Animaquina guide in `3dfiles/` with `scripts/import_animaquina.py`, which also copies the station file into [twin/](twin/) for the download. Run it again after the guide or the station file changes. `tests/test_site.py` checks the pages' header, links and anchors, and that the kit's config matches the example.
 
 ## Licence
 

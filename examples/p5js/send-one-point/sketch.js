@@ -42,7 +42,7 @@ function setup() {
 
 function sendPoint() {
   const point = ["x", "y", "z", "yaw"].map((k) => Number(inputs[k].value()));
-  // x y z, yaw, speed: five numbers. See docs/MESSAGE_CARD.md for the others.
+  // x y z, yaw, speed: five numbers. The Messages page of the bridge's website lists the others.
   send("/move", [...point, speedSlider.value()]);
   sent = point;
 }

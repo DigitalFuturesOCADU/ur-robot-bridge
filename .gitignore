@@ -15,3 +15,6 @@ dist/
 
 # URSim working files: programs, installation and third-party URCaps (licensed, not ours to commit)
 ursim/
+
+# Site downloads, made by scripts/build_site.py
+site/downloads/

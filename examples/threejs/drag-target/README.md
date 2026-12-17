@@ -2,11 +2,7 @@
 
 A 3D view of the working area. Drag the orange sphere with the arrows, and while **Drive** is ticked the page streams its position to the bridge as `/target`. The green sphere is the tool, from the bridge's `/state`.
 
-1. Start the bridge. For now it runs against the fake robot:
-
-   ```bash
-   uv run ur-robot-bridge --config config/arm-a.example.toml --fake
-   ```
+1. Open UR Robot Bridge. On a laptop without an arm it runs the fake robot.
 
 2. Serve this folder and open it in a browser. Browsers will not load `main.js` as a module from a file opened from disk, so use a small local server. In this folder:
 

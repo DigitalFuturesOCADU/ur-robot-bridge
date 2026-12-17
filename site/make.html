@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Make your own: UR Robot Bridge</title>
+<link rel="icon" href="assets/img/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-page="make">
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="index.html">UR Robot Bridge</a>
+    <button class="menu-button" type="button" aria-expanded="false">Menu</button>
+    <nav aria-label="Site">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="simulator.html">Simulator</a>
+      <a href="using.html">Using the bridge</a>
+      <a href="messages.html">Messages</a>
+      <a href="examples.html">Examples</a>
+      <a href="make.html" aria-current="page">Make your own</a>
+      <a href="how-it-works.html">How it works</a>
+      <a href="animaquina.html">Animaquina</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+<nav class="toc"></nav>
+<main>
+<header class="hero">
+  <h1>Make your own</h1>
+  <p class="lede">Start from a starter for your tool. It already connects, shows the arm, and stops. You write the one function that makes the next point.</p>
+</header>
+
+<section>
+  <h2 id="starters">Pick a starter</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Tool</th><th>Download</th><th>Over</th><th>Your function</th></tr>
+    <tr><td>p5.js 2.x</td><td><a href="downloads/starter-p5js.zip">starter-p5js.zip</a></td><td>WebSocket</td><td><code>nextTarget()</code> in <code>sketch.js</code></td></tr>
+    <tr><td>Processing</td><td><a href="downloads/starter-processing.zip">starter-processing.zip</a></td><td>OSC, with oscP5</td><td><code>nextTarget()</code> in the sketch</td></tr>
+    <tr><td>TouchDesigner</td><td><a href="downloads/starter-touchdesigner.zip">starter-touchdesigner.zip</a></td><td>OSC</td><td><code>next_target()</code> in <code>send_target</code></td></tr>
+    <tr><td>Unity</td><td><a href="downloads/starter-unity.zip">starter-unity.zip</a></td><td>WebSocket</td><td><code>NextTarget()</code> in <code>UrBridgeStarter.cs</code></td></tr>
+    <tr><td>Blender 4.2+</td><td><a href="downloads/starter-blender.zip">starter-blender.zip</a></td><td>OSC</td><td><code>next_target(t)</code> in the script</td></tr>
+    <tr><td>Python</td><td><a href="downloads/starter-python.zip">starter-python.zip</a></td><td>OSC</td><td><code>next_target(t)</code> in <code>main.py</code></td></tr>
+    <tr><td>three.js</td><td><a href="downloads/starter-threejs.zip">starter-threejs.zip</a></td><td>WebSocket</td><td><code>nextTarget(t)</code> in <code>main.js</code></td></tr>
+  </table></div>
+  <p>Unzip it, rename the folder for your project, and follow its README. Every starter does the same few things:</p>
+  <ul>
+    <li>Connects to the bridge on this laptop and shows whether it is connected.</li>
+    <li>Reads the working area and the tool's position from the bridge.</li>
+    <li>Sends targets only after you turn <strong>Drive</strong> on. Opening the project never moves the arm.</li>
+    <li>Has <strong>Stop</strong>, and <strong>Resume</strong> for a stop it made itself.</li>
+    <li>Leaves one function for you, the one that makes the next point.</li>
+  </ul>
+  <p>Out of the box, each one follows the mouse or draws a slow circle, so you can see it work before you change anything.</p>
+</section>
+
+<section>
+  <h2 id="function">Your function</h2>
+  <p>The starter calls your function about 30 times a second while Drive is on. It returns a point in centimetres, or nothing to pause. In p5.js:</p>
+  <div class="code"><pre>// Return { x, y, z } in cm, optionally with yaw, tiltX and tiltY in degrees.
+// Return null to send nothing, and the arm pauses a quarter of a second later.
+function nextTarget() {
+  if (mouseX &lt; 0 || mouseX &gt; width || mouseY &lt; 0 || mouseY &gt; height) return null;
+  return {
+    x: map(mouseX, 0, width, boxMin[0], boxMax[0]),
+    y: map(mouseY, height, 0, boxMin[1], boxMax[1]),
+    z: (boxMin[2] + boxMax[2]) / 2,
+  };
+}</pre></div>
+  <p><code>boxMin</code> and <code>boxMax</code> come from the bridge. Map your input into them, and your piece fits whatever box the arm has. In the other starters the function and the box have the same names in that tool's style, and the ones with <code>t</code> get the seconds since Drive went on.</p>
+</section>
+
+<section>
+  <h2 id="patterns">Patterns</h2>
+  <h3 id="pattern-input">Follow an input</h3>
+  <p>Mouse, a tracked hand, a face, a sensor value. Map it into the box and return it. Smooth noisy input first, or the arm shakes with it:</p>
+  <div class="code"><pre>let smooth = null;
+
+function nextTarget() {
+  const raw = { x: handX, y: handY, z: 40 };   // from your camera or sensor, in cm
+  if (!smooth) smooth = { ...raw };
+  smooth.x = lerp(smooth.x, raw.x, 0.15);      // a smaller amount is smoother and slower
+  smooth.y = lerp(smooth.y, raw.y, 0.15);
+  smooth.z = lerp(smooth.z, raw.z, 0.15);
+  return smooth;
+}</pre></div>
+  <h3 id="pattern-time">Draw a path over time</h3>
+  <p>A circle, a figure eight, a Lissajous curve, noise. Use time, not the frame count, so the path keeps its speed when the frame rate drops. The Python, Blender, three.js and Unity starters already draw a circle this way.</p>
+  <div class="code"><pre>def next_target(t):
+    lo, hi = box
+    cx, cy, cz = [(a + b) / 2 for a, b in zip(lo, hi)]
+    return (cx + 15 * math.sin(t / 4), cy + 10 * math.sin(t / 2), cz)</pre></div>
+  <h3 id="pattern-points">Visit points in order</h3>
+  <p>Use <code>/move</code>, not <code>/target</code>, and send each point when the last one arrives. The p5.js <a href="examples.html#slow-generator">slow generator</a> and Python <a href="examples.html#python">send points</a> examples do this.</p>
+  <h3 id="pattern-look">Point at something</h3>
+  <p>Stream <code>/look</code> with a look point instead of <code>/target</code>. The tool goes where it needs to, to point at it. Good for following a person around the table. See <a href="using.html#look">Look at things</a>.</p>
+  <h3 id="pattern-pause">Pause on purpose</h3>
+  <p>Return nothing for a while. The arm pauses after a quarter of a second, and carries on with a slow approach when you send again. Good for an arm that waits until someone comes close.</p>
+</section>
+
+<section>
+  <h2 id="rules">Rules of thumb</h2>
+  <ul>
+    <li><strong>Centimetres, in the robot's base frame.</strong> Check which way is +x and +y in the room before running on the arm.</li>
+    <li><strong>Steady and small.</strong> 20 to 60 targets a second, no jump over 5 cm.</li>
+    <li><strong>Start slowly.</strong> The first target starts a slow approach. Motion faster than 5 cm/s at the start is never caught.</li>
+    <li><strong>Watch the window.</strong> Last messages and the counts say what was clamped or refused, and why.</li>
+    <li><strong>One program drives at a time.</strong> Two programs sending targets fight over the arm.</li>
+    <li><strong>Never send <code>/resume</code> by itself.</strong> A person decides when to carry on.</li>
+  </ul>
+</section>
+
+<section>
+  <h2 id="agents">Working with a coding agent</h2>
+  <p>Each starter has an <code>AGENTS.md</code> file, and a <code>CLAUDE.md</code> that points Claude Code at it. Coding agents such as Claude Code, Codex and Cursor read these before they write code. Keep both in your project folder.</p>
+  <p><code>AGENTS.md</code> tells the agent:</p>
+  <ul>
+    <li>what the bridge is, and that it drives a real 33 kg arm;</li>
+    <li>the messages, in centimetres and degrees, and how fast to send them;</li>
+    <li>to map into the box the bridge reports, smooth noisy input, and always give a Stop;</li>
+    <li>what never to do: connect to the robot directly, invent messages, edit the bridge's config, or get around its limits.</li>
+  </ul>
+  <p>Ask for what you want in your own terms, such as "make the arm drift toward the loudest sound" or "follow my face, but slowly". Then read what it wrote, run it on the fake robot, and watch the window before going near the arm. If the agent says a limit is in the way, talk to an instructor. Do not ask it to work around the limit.</p>
+</section>
+
+<section>
+  <h2 id="other-tools">Other tools</h2>
+  <p>Anything that sends OSC or opens a WebSocket can drive the bridge: Max, Pure Data, openFrameworks, or Arduino through a small Python program on the same laptop. Use a starter as the model:</p>
+  <ol>
+    <li>Send <code>/workspace</code> and read the reply, to get the box. Over WebSocket it arrives by itself.</li>
+    <li>Wait for a person to turn Drive on.</li>
+    <li>Send <code>/target x y z</code> about 30 times a second, as one message with three floats.</li>
+    <li>Read <code>/state</code> and <code>/status</code> on port 9001, or on the WebSocket, and show them.</li>
+    <li>Give a Stop that sends <code>/stop</code>.</li>
+  </ol>
+  <p>Copy the <code>AGENTS.md</code> from the starter closest to your tool, and change its first part to describe your project.</p>
+</section>
+
+<section>
+  <h2 id="testing">Testing</h2>
+  <ol>
+    <li><strong>The fake robot</strong>, on your laptop. Get the motion right. Watch Last messages for clamped and refused targets.</li>
+    <li><strong>URSim</strong>, with the <a href="simulator.html">URSim kit</a>. It finds what the fake robot cannot: reach, joint limits, the wrist turning too fast.</li>
+    <li><strong>The arm</strong>, with an instructor. Move slowly at first, with one person at the Stop.</li>
+  </ol>
+</section>
+</main>
+</div>
+
+<footer class="site-footer"><div class="inner">
+  UR Robot Bridge, for the Digital Futures program at OCAD University. Not a safety system.
+  Source and issues on <a href="https://github.com/DigitalFuturesOCADU/ur-robot-bridge">GitHub</a>.
+</div></footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

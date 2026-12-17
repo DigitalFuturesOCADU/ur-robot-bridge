@@ -67,8 +67,10 @@ def convert(guide: str, index: str) -> tuple[str, bytes]:
     body = body[: m.start()] + f'src="{IMAGE}"' + body[m.end():]
     body = body.replace("<figure>", '<figure class="framed">', 1)
 
-    # The site's script numbers steps and adds the ticks, the copy buttons and
-    # the OS tabs, so the guide's own markers for those go.
+    # The site's script numbers steps and adds the copy buttons and the OS
+    # tabs, so the guide's own markers for those go. The site has no step
+    # ticks, so the guide's line about them goes too.
+    body = re.sub(r"\n\s*<p>Tick each step as you finish it\.[^<]*</p>", "", body)
     body = re.sub(r'\s*aria-selected="(true|false)"', "", body)
     body = re.sub(r'<button role="tab"(?![^>]*type=)', '<button role="tab" type="button"', body)
     body = re.sub(r' data-part="\d"', "", body)

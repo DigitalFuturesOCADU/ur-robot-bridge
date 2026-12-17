@@ -107,6 +107,15 @@ def test_the_site_never_calls_the_bridge_a_safety_system():
         assert not re.search(r"bridge (makes|keeps) (the robot|the arm|people|you) safe", text), page.name
 
 
+def test_steps_have_no_ticks():
+    # Chosen by the maintainer: no "I have done this step" boxes or progress bar.
+    script = (SITE / "assets" / "site.js").read_text(encoding="utf-8")
+    assert "localStorage.setItem('urbridge-done" not in script
+    assert "done-toggle" not in script
+    for page in PAGES:
+        assert "Tick each step" not in page.read_text(encoding="utf-8"), page.name
+
+
 # The URSim kit
 
 def test_the_kit_config_is_the_example_set_to_ursim():

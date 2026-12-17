@@ -1,4 +1,4 @@
-// UR Robot Bridge site: the contents sidebar, step ticks, copy buttons and OS tabs.
+// UR Robot Bridge site: the contents sidebar, copy buttons and OS tabs.
 // Every page loads this. It needs no other files.
 (function () {
   var main = document.querySelector('main');
@@ -15,7 +15,7 @@
   }
 
   // Contents. A page with steps (section.step) gets numbered steps grouped by
-  // part, with ticks saved in this browser. Other pages list their h2s.
+  // part. Other pages list their h2s.
   var steps = main ? Array.prototype.slice.call(main.querySelectorAll('section.step')) : [];
   var links = {};
 
@@ -50,10 +50,6 @@
   if (toc && main) {
     toc.setAttribute('aria-label', 'On this page');
     if (steps.length) {
-      var progress = document.createElement('div');
-      progress.className = 'progress';
-      progress.innerHTML = '<div class="bar"><span></span></div><p></p>';
-      toc.appendChild(progress);
       var n = 0;
       main.querySelectorAll('.part').forEach(function (part) {
         var h = part.querySelector('h2');
@@ -73,51 +69,6 @@
       var ol = group(toc.getAttribute('data-title') || 'On this page');
       main.querySelectorAll('h2[id]').forEach(function (h2) { item(ol, h2.id, headingText(h2)); });
     }
-  }
-
-  // Ticks, saved per page.
-  if (steps.length && toc) {
-    var KEY = 'urbridge-done-' + (document.body.getAttribute('data-page') || location.pathname);
-    var done = {};
-    try { done = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { done = {}; }
-    var save = function () { try { localStorage.setItem(KEY, JSON.stringify(done)); } catch (e) {} };
-    var bar = toc.querySelector('.progress .bar span');
-    var text = toc.querySelector('.progress p');
-
-    var render = function () {
-      var count = 0;
-      steps.forEach(function (step) {
-        var d = !!done[step.id];
-        if (d) count++;
-        step.classList.toggle('is-done', d);
-        step.querySelector('.done-toggle input').checked = d;
-        if (links[step.id]) links[step.id].parentNode.classList.toggle('is-done', d);
-      });
-      bar.style.width = (100 * count / steps.length) + '%';
-      text.textContent = count + ' of ' + steps.length + ' steps done';
-    };
-
-    steps.forEach(function (step) {
-      var label = document.createElement('label');
-      label.className = 'done-toggle';
-      var box = document.createElement('input');
-      box.type = 'checkbox';
-      label.appendChild(box);
-      label.appendChild(document.createTextNode('I have done this step'));
-      step.appendChild(label);
-      box.addEventListener('change', function () {
-        if (box.checked) { done[step.id] = true; } else { delete done[step.id]; }
-        save(); render();
-      });
-    });
-
-    var reset = document.createElement('button');
-    reset.className = 'reset';
-    reset.type = 'button';
-    reset.textContent = 'Clear my ticks';
-    reset.addEventListener('click', function () { done = {}; save(); render(); });
-    toc.appendChild(reset);
-    render();
   }
 
   // Highlight the part being read.

@@ -32,10 +32,10 @@
 <main>
 <header class="hero">
   <h1>Animaquina and the UR10e station twin</h1>
-  <p class="lede">A step by step guide to setting up the Animaquina add-on in Blender, and to using the lab's station file to pose the arm, move the gripper to a point, and export a robot program.</p>
+  <p class="lede">A step by step guide to setting up the Animaquina add-on in Blender, and to using the lab's station file to pose the arm, open and close the gripper, show the real gripper live, and export a robot program.</p>
   <figure class="framed">
     <img src="assets/img/animaquina-station.jpg" alt="The station twin in Blender: a UR10e arm on its stand beside a plywood work surface, with the Robotiq gripper pointing down inside an orange wireframe box.">
-    <figcaption>The station twin. The box drawn in orange is the bridge's workspace box. In Blender it is a thin wireframe and does not render.</figcaption>
+    <figcaption>The station twin. The box drawn in orange is the bridge's workspace box. In Blender it is a thin black wireframe and does not render.</figcaption>
   </figure>
   <div class="callout warn">
     <strong>Animaquina performs no safety function.</strong>
@@ -160,7 +160,7 @@
       <li>In Blender, choose <span class="ui">File &gt; Open</span> and open it.</li>
       <li>The sidebar opens on the Animaquina tab. If it doesn't, press <kbd>N</kbd> over the viewport and click <span class="ui">Animaquina</span>.</li>
     </ol>
-    <p>The arm starts with the gripper pointing straight down over the table, with the fingertips in the middle of the orange workspace box. This is the bridge's home position.</p>
+    <p>The arm starts with the gripper pointing straight down over the table, with the fingertips in the middle of the workspace box, the black wireframe. This is the bridge's home position.</p>
   </section>
 
   <section class="step" id="s-check" data-title="Check the robot setup">
@@ -223,6 +223,68 @@
     </div>
   </section>
 
+  <section class="step" id="s-gripper" data-title="Open and close the gripper">
+    <div class="step-head"><span class="num"></span><h3>Open and close the gripper</h3></div>
+    <p>The gripper in the file opens and closes. Its controls are in a panel made by a small script inside the file. Run the script once each time you open the file:</p>
+    <ol>
+      <li>Click the <span class="ui">Scripting</span> tab at the top of the Blender window. A script called <code>gripper_live.py</code> is already open there.</li>
+      <li>Click the <span class="ui">Run Script</span> button, the triangle above the script.</li>
+      <li>Click the <span class="ui">Layout</span> tab to go back. Move the mouse over the 3D viewport. If the sidebar is hidden, press <kbd>N</kbd>.</li>
+      <li>Click the new <span class="ui">Gripper</span> tab on the sidebar's right edge.</li>
+      <li>Drag the <span class="ui">Amount</span> slider. 0 is fully open and 1 is fully closed. The gap between the fingertips shows below it, in millimetres.</li>
+    </ol>
+    <figure class="framed">
+      <img src="assets/img/animaquina-gripper.jpg" alt="The gripper in the station file three times: fully open, half closed, and closed with its fingertips together. The closed fingertips are lower than the open ones.">
+      <figcaption>Amount 0, 0.5 and 1. The fingertips move out as they close.</figcaption>
+    </figure>
+    <p>Amount means the same as in the bridge's <code>/gripper</code> message. If 0.4 looks right in Blender, send <code>/gripper 0.4</code>.</p>
+    <p>Three things to know about this gripper:</p>
+    <ul>
+      <li><strong>The fingertips move out as they close.</strong> When the gripper is closed, the centre of the fingertips is about 24 mm past the tool point, the TCP. The TCP is set for the open gripper and does not move. The ends of the fingers reach further than their centre: about 33 mm past the TCP when open, and 56 mm when closed.</li>
+      <li><strong>The fingers in the file always stay parallel.</strong> The real fingers can also wrap round an object. The file does not show that.</li>
+      <li><strong>Half way is approximate.</strong> Fully open and fully closed match Robotiq's drawings. In between, the gap on the real gripper may differ by a few millimetres.</li>
+    </ul>
+    <p>You can also set the amount without the script. Click <code>Gripper_Robotiq_2F-140</code> in the Outliner, at the top right. Then open <span class="ui">Custom Properties</span> in the <span class="ui">Object</span> tab, the orange square, of the Properties editor below.</p>
+  </section>
+
+  <section class="step" id="s-gripper-keys" data-title="Animate the gripper">
+    <div class="step-head"><span class="num"></span><h3>Animate the gripper</h3></div>
+    <p>The amount can be keyframed, like most values in Blender.</p>
+    <ol>
+      <li>In the timeline at the bottom, click the frame where the movement should start.</li>
+      <li>Set the <span class="ui">Amount</span> slider in the <span class="ui">Gripper</span> tab. Keep the mouse over the slider and press <kbd>I</kbd>. The slider changes colour to show it has a keyframe.</li>
+      <li>Click a later frame, change the amount, and press <kbd>I</kbd> over the slider again.</li>
+      <li>Move the mouse over the 3D viewport and press <kbd>Space</kbd> to play.</li>
+    </ol>
+    <p>This animates the gripper in Blender only. It does not move the real gripper, and the keyframes are not part of an exported robot program.</p>
+  </section>
+
+  <section class="step" id="s-gripper-live" data-title="Show the real gripper live">
+    <div class="step-head"><span class="num"></span><h3>Show the real gripper live</h3></div>
+    <p>While UR Robot Bridge is running, the gripper in Blender can copy what the bridge's gripper is doing. On your own laptop the bridge runs a fake robot with a fake gripper, so you can try this at home.</p>
+    <ol>
+      <li>Open UR Robot Bridge on the same computer as Blender.</li>
+      <li>In Blender, run the script as in step 11, if you haven't since opening the file.</li>
+      <li>In the <span class="ui">Gripper</span> tab, click <span class="ui">Show live</span>. The line below it changes to <strong>Live</strong>, and says if the gripper is moving, still or holding an object.</li>
+      <li>In the bridge's window, find the <span class="ui">Gripper</span> card and click <span class="ui">Close</span>. The fingers in Blender close too. On a lab laptop connected to an arm, this button closes the real gripper.</li>
+      <li>Click <span class="ui">Stop live</span> to use the slider yourself again.</li>
+    </ol>
+    <figure class="framed" style="max-width:320px">
+      <img src="assets/img/animaquina-gripper-tab.jpg" alt="The Gripper tab in Blender's sidebar. The amount is 0.500 and the opening 70 mm. The button reads Stop live, and the lines below it read Live: still, and The bridge reports 0.50.">
+      <figcaption>The Gripper tab while live, at half closed.</figcaption>
+    </figure>
+    <div class="callout note">
+      <strong>Not tried with a real gripper yet.</strong>
+      <p>The live display has only been tested with the bridge's fake gripper. On a real one, the amount may be slightly off and the fingers in Blender may lag. If they don't match, tell the course staff.</p>
+    </div>
+    <ul>
+      <li><strong>It only listens.</strong> The live display can't move the real gripper or the arm. To move them, use the bridge's window or your own program.</li>
+      <li><strong>Only the gripper follows.</strong> The arm in Blender stays in the pose you gave it.</li>
+      <li><strong>Other programs can run at the same time.</strong> Your sketch can send messages to the bridge while Blender shows the gripper.</li>
+      <li><strong>Use keyframes or live, not both at once.</strong> If the amount has keyframes, playing the timeline also sets it.</li>
+    </ul>
+  </section>
+
   <section class="step" id="s-frames" data-title="Read positions in robot units">
     <div class="step-head"><span class="num"></span><h3>Read positions the way the robot does</h3></div>
     <p>The file is set up so that Blender's coordinates are the robot's coordinates.</p>
@@ -230,7 +292,7 @@
       <li><strong>Blender's world origin is the robot's base frame.</strong> It sits on the arm's mounting flange. A point at (x, y, z) in Blender is the same (x, y, z) in metres for the robot. The large axes at the base, <code>UR10e_twin_base</code>, mark this frame.</li>
       <li><strong>Directions.</strong> +Z points up. +Y points along the base cable, and the controller box is on the +X side.</li>
       <li><strong>Heights.</strong> The arm's flange is at z = 0. The top of the work surface is at <strong>z = 0.052 m</strong>, and the floor is at z = -0.737 m.</li>
-      <li><strong>The TCP</strong> is the centre of the open fingertip pads, 0.194 m out from the tool flange.</li>
+      <li><strong>The TCP</strong> is the centre of the open fingertips, 0.194 m out from the tool flange. It stays there when the gripper closes, but the fingertips move further out (step 11).</li>
     </ul>
     <div class="callout tip">
       <strong>Blender uses metres. The bridge uses centimetres.</strong>
@@ -240,7 +302,7 @@
 
   <section class="step" id="s-box" data-title="Work inside the workspace box">
     <div class="step-head"><span class="num"></span><h3>Work inside the workspace box</h3></div>
-    <p>The orange wireframe, <code>Bridge_workspace_box</code>, is the box the bridge keeps the fingertips in. It comes from the bridge's settings file.</p>
+    <p>The wireframe box, <code>Bridge_workspace_box</code>, is the box the bridge keeps the tool point in. It comes from the bridge's settings file.</p>
     <table>
       <tr><th></th><th>x</th><th>y</th><th>z</th></tr>
       <tr><td>Lowest corner</td><td class="num">-0.40 m</td><td class="num">-0.90 m</td><td class="num">0.15 m</td></tr>
@@ -249,7 +311,7 @@
     <p>The bridge moves any target outside this box to the nearest point inside it. If you design motion in Blender for the bridge, keep the target inside the box, or the robot will not go where you planned.</p>
     <p>The box, the stand and the work surface can't be selected, so you can't move them by accident.</p>
     <div class="callout warn">
-      <p>The box only concerns the fingertip point. The rest of the arm, such as the elbow and wrists, can still be outside it. The box does not limit the robot.</p>
+      <p>The box only concerns the tool point. The ends of the fingers and the rest of the arm, such as the elbow and wrists, can still be outside it. The box does not limit the robot.</p>
     </div>
   </section>
 
@@ -309,7 +371,7 @@
     <tr><td><code>Worksurface</code></td><td>The plywood table. <code>Worksurface_dims</code> (dimensions and a reach circle) is hidden; click its eye in the Outliner to show it.</td></tr>
     <tr><td><code>Bridge_limits</code></td><td><code>Bridge_workspace_box</code></td></tr>
   </table>
-  <p>The gripper fingers don't move in the file. The small axes at the fingertips, <code>UR10e_twin_tcp</code>, show where a connected robot reports its TCP. Offline they stay where they were saved and don't follow the joints.</p>
+  <p>The gripper is <code>Gripper_Robotiq_2F-140</code>, with six moving finger parts attached to it. The finger parts can't be selected. The small axes at the fingertips, <code>UR10e_twin_tcp</code>, show where a connected robot reports its TCP. Offline they stay where they were saved and don't follow the joints.</p>
 
   <h3 id="trouble">If something is wrong</h3>
   <dl class="faq">
@@ -323,6 +385,12 @@
     <dd>Make sure you are moving <code>UR10e_twin_target</code>, not an object inside <code>UR10e_sim</code>. If it still sticks, click <span class="ui">Clear Simulation</span> and then <span class="ui">Set Simulation</span>. A target far outside the arm's reach can't be met; the copy stretches toward it instead.</dd>
     <dt>The arm flipped into a strange pose.</dt>
     <dd>Type the start angles into the Info panel to get back to the start. With IK, move the target in smaller steps.</dd>
+    <dt>There is no Gripper tab.</dt>
+    <dd>Blender doesn't run the file's script by itself. Open the <span class="ui">Scripting</span> tab, check that <code>gripper_live.py</code> is the script showing, and click <span class="ui">Run Script</span>. You need to do this each time you open the file.</dd>
+    <dt>The Gripper tab says "Not hearing the bridge".</dt>
+    <dd>Open UR Robot Bridge on the same computer. Blender connects by itself within a few seconds. If it still doesn't, ask the course staff.</dd>
+    <dt>The Gripper tab says "The bridge reports no gripper".</dt>
+    <dd>The bridge is running without a gripper. This is normal with the URSim simulator, because the bridge's URSim settings turn the gripper off. To try the live display, use the bridge's fake robot.</dd>
     <dt>I can't select the table or the box.</dt>
     <dd>That is on purpose. To select one, open the Outliner's filter menu (the funnel icon), turn on the arrow icon for <span class="ui">Selectable</span>, and click the arrow next to the object.</dd>
     <dt>Something else.</dt>
@@ -332,14 +400,17 @@
   <h3 id="maintainers">Rebuilding the file</h3>
   <details>
     <summary>For course staff: rebuild and check the station file</summary>
-    <p>The station file is built by a script from the lab's 3D files. It reads the workspace box from the bridge's example settings, <code>config/arm-a.example.toml</code>, so rebuild after that changes. Run these from the <code>3dfiles/</code> folder of the repository, with Animaquina installed in Blender.</p>
-    <p>Build the file and the preview image:</p>
-    <div class="code"><pre>/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P scripts/build_animaquina_twin.py -- ur10e_with_worksurface.blend animaquina/ur10e_station_twin.blend animaquina/preview.png</pre></div>
-    <p>Check the result. This opens the file with Animaquina and tests the robot slot, the joint angles against the UR10e's kinematics, the IK and URScript export. It never connects to a robot.</p>
-    <div class="code"><pre>/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P scripts/check_animaquina_twin.py -- animaquina/ur10e_station_twin.blend</pre></div>
+    <p>The station file is built in two steps from the lab's 3D files. The first rigs the arm and reads the workspace box from the bridge's example settings, <code>config/arm-a.example.toml</code>, so rebuild after that changes. The second gives the gripper its moving fingers. You need Animaquina installed in Blender.</p>
+    <p>Step one. Run it from the <code>3dfiles/</code> folder. It makes a file with a solid gripper, which is not the one students get:</p>
+    <div class="code"><pre>/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P scripts/build_animaquina_twin.py</pre></div>
+    <p>Step two. Run this and the checks from the repository's top folder. It writes the student file:</p>
+    <div class="code"><pre>/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/station-twin/rig_gripper.py -- 3dfiles twin/ur10e_station_twin.blend</pre></div>
+    <p>Check the arm, then the gripper. Neither connects to a robot.</p>
+    <div class="code"><pre>/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P 3dfiles/scripts/check_animaquina_twin.py -- twin/ur10e_station_twin.blend</pre></div>
+    <div class="code"><pre>/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/station-twin/check_gripper.py -- 3dfiles twin/ur10e_station_twin.blend</pre></div>
     <p>To install Animaquina for the build without opening Blender's Preferences:</p>
     <div class="code"><pre>/Applications/Blender.app/Contents/MacOS/Blender -b --command extension install-file -r user_default --enable animaquina/dist/animaquina-0.1.0.zip</pre></div>
-    <p>More detail is in <code>3dfiles/animaquina/README.md</code>.</p>
+    <p>More detail is in <code>tools/station-twin/README.md</code> and <code>3dfiles/animaquina/README.md</code>.</p>
   </details>
 
   <h3 id="credits">Credits</h3>

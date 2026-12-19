@@ -1,27 +1,12 @@
 # Station twin with a moving gripper
 
-`ur10e_station_twin.blend` is the station twin with a Robotiq 2F-140 whose fingers open and close. One control sets the opening. It can be dragged, keyframed, or follow the real gripper live through the bridge.
+These scripts make `twin/ur10e_station_twin.blend`, the file students download from the site's Animaquina page. It is the station twin with a Robotiq 2F-140 whose fingers open and close. `amount`, a custom property on the gripper's body, sets the opening from 0 (open) to 1 (closed), as in the bridge's messages.
 
-This is not yet the file students download. That one is in `twin/` and has a solid gripper. See "Giving it to students" below.
+The steps for students are in the guide, steps 11 to 13: opening and closing, keyframes, and showing the real gripper live.
 
-## Using it
+`gripper_live.py` is inside the Blender file. It makes the Gripper tab and follows `/gripper/state` over the bridge's WebSocket. It never sends the bridge a message, so it cannot move the gripper or the arm. Animaquina's own live connection cannot do this, because the gripper's position is not in the robot registers it reads.
 
-**Open and close the gripper.** Click the gripper's body. In the Properties editor, open the **Object** tab and then **Custom Properties**. Set `amount`, from 0 (open) to 1 (closed). It means the same as `amount` in the bridge's gripper messages. `opening_mm` below it shows the gap between the fingertips.
-
-**Animate it.** Hover over `amount` and press **I** to set a keyframe, as for any other value.
-
-**Show the real gripper live.**
-
-1. Start the bridge on the same computer.
-2. In Blender, click the **Scripting** tab at the top. `gripper_live.py` is already open there. Click the **Run Script** triangle above it.
-3. Go back to the **Layout** tab. Press **N** over the 3D view and click the **Gripper** tab.
-4. Click **Show live**. The fingers follow the real gripper, and the panel says whether it is moving, still or holding an object. **Stop live** hands the slider back.
-
-Run the script again each time you open the file. It needs no add-on, and it works beside another program that is using the bridge.
-
-The live display only reads. It never sends the bridge a message, so it cannot move the gripper or the arm. The arm in the file does not follow the real arm. If `amount` has keyframes, playing the animation and the live display both set it, so use one at a time.
-
-Animaquina's own live connection cannot do this. It reads the robot's registers, and the gripper's position is not in them.
+The live display has only been tested with the bridge's fake gripper.
 
 ## How true it is
 
@@ -36,7 +21,15 @@ Robotiq's open file is itself 0.5 mm out from left to right. It also has one fin
 
 Each finger is a parallelogram of two 100 mm arms, so the poses in between come from the real hinges and the fingertips never tilt.
 
-**The fingertips move out as they close.** From open to closed they travel 23.6 mm further from the robot, along the tool. Most of that is early: 19 mm by half closed. The TCP in this file and in the bridge's settings is the centre of the open fingertips, 194 mm from the flange, and has not been changed. With the gripper closed, the real fingertips reach about 24 mm past it.
+The fingers in the file always stay parallel. The real ones can also wrap round an object, which the file does not show.
+
+**The fingertips move out as they close.** The TCP in this file and in the bridge's settings is the centre of the open fingertips, 194 mm from the flange. It does not move with the fingers. Distances past the TCP, along the tool:
+
+| `amount` | Centre of the fingertips | Ends of the fingers |
+| --- | --- | --- |
+| 0, open | 0 mm | 33 mm |
+| 0.5 | 19 mm | 52 mm |
+| 1, closed | 24 mm | 56 mm |
 
 ## To check on a real gripper
 
@@ -49,24 +42,23 @@ URSim has no gripper, so none of this can be checked there.
 
 ## Rebuilding
 
-These need the lab's `3dfiles/` folder, which is not in git, and Animaquina installed in Blender 5.2. `rig_gripper.py` starts from `3dfiles/animaquina/ur10e_station_twin.blend` and does not change it. Run from the repository's top folder, with your own path to `3dfiles`.
+Two steps, both with Animaquina installed in Blender 5.2. They need the lab's `3dfiles/` folder, which is not in git.
+
+1. `3dfiles/scripts/build_animaquina_twin.py` rigs the arm and draws the workspace box. It writes `3dfiles/animaquina/ur10e_station_twin_solid_gripper.blend`. Its gripper is one solid mesh, and students do not get this file.
+2. `rig_gripper.py` gives it moving fingers and writes the student file. Run it, and the checks, from the repository's top folder.
 
 ```bash
-/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/station-twin/rig_gripper.py -- 3dfiles tools/station-twin/ur10e_station_twin.blend
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/station-twin/rig_gripper.py -- 3dfiles twin/ur10e_station_twin.blend
 ```
 
 ```bash
-/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/station-twin/check_gripper.py -- 3dfiles tools/station-twin/ur10e_station_twin.blend
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/station-twin/check_gripper.py -- 3dfiles twin/ur10e_station_twin.blend
 ```
 
 ```bash
-/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P 3dfiles/scripts/check_animaquina_twin.py -- tools/station-twin/ur10e_station_twin.blend
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P 3dfiles/scripts/check_animaquina_twin.py -- twin/ur10e_station_twin.blend
 ```
 
-`tests/test_gripper_live.py` runs the live display against the bridge's fake gripper.
+`tests/test_gripper_live.py` runs the live display against the bridge's fake gripper. After editing `gripper_live.py`, rebuild, since the file carries its own copy.
 
-After editing `gripper_live.py`, rebuild, since the file carries its own copy.
-
-## Giving it to students
-
-Copy `ur10e_station_twin.blend` over the one in `twin/`, and add "Using it" above to the Animaquina guide. `scripts/import_animaquina.py` copies the old file from `3dfiles/animaquina/` into `twin/`, so put the new one there too.
+`scripts/build_site.py` zips `twin/` as the download. Nothing else writes the station file there.

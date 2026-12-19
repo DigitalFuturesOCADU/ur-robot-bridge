@@ -1,12 +1,13 @@
 """Give the station twin a Robotiq 2F-140 whose fingers move.
 
-Opens the finished twin (ur10e_station_twin.blend), takes out the solid gripper
-mesh, and puts in the same gripper as separate parts on their real hinges. The
+Opens the twin that 3dfiles/scripts/build_animaquina_twin.py makes
+(3dfiles/animaquina/ur10e_station_twin_solid_gripper.blend), takes out the solid
+gripper mesh, and puts in the same gripper as separate parts on their real hinges. The
 source file is not changed. Needs Blender 5.2 and the lab's 3dfiles/ folder,
 which is not in git:
 
   /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \\
-      -P tools/station-twin/rig_gripper.py -- <3dfiles folder> <output.blend>
+      -P tools/station-twin/rig_gripper.py -- <3dfiles folder> twin/ur10e_station_twin.blend
 
 The linkage. Each finger is a parallelogram: two 100 mm arms hinged on the body
 carry the fingertip, so the fingertip slides in and out along an arc and never
@@ -152,7 +153,7 @@ def main():
     if len(argv) != 2:
         fail("usage: ... -- <3dfiles folder> <output.blend>")
     files, out = (os.path.abspath(a) for a in argv)
-    source = os.path.join(files, "animaquina", "ur10e_station_twin.blend")
+    source = os.path.join(files, "animaquina", "ur10e_station_twin_solid_gripper.blend")
     if out == source:
         fail("the output must not be the source file")
 

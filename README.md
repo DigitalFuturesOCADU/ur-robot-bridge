@@ -111,7 +111,7 @@ uv run python scripts/build_site.py
 uv run python -m http.server -d site 8000
 ```
 
-`.github/workflows/pages.yml` publishes it to GitHub Pages on a push to `main`. `site/animaquina.html` is made from the Animaquina guide in `3dfiles/` with `scripts/import_animaquina.py`, which also copies the station file into [twin/](twin/) for the download. Run it again after the guide or the station file changes. `tests/test_site.py` checks the pages' header, links and anchors, and that the kit's config matches the example.
+`.github/workflows/pages.yml` publishes it to GitHub Pages on a push to `main`. `site/animaquina.html` is made from the Animaquina guide in `3dfiles/` with `scripts/import_animaquina.py`. Run it again after the guide changes. The station file for the download is in [twin/](twin/), and [tools/station-twin/](tools/station-twin/) makes and checks it. `tests/test_site.py` checks the pages' header, links and anchors, and that the kit's config matches the example.
 
 ## Licence
 

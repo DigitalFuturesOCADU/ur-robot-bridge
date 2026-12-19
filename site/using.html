@@ -150,6 +150,8 @@ if (msg.args[0].startsWith("At pose")) goNext();</pre></div>
 <section>
   <h2 id="gripper">The gripper</h2>
   <p>With a Robotiq gripper on the arm, <code>/gripper 0.4</code> closes the fingers to 40%. <code>/gripper/open</code> and <code>/gripper/close</code> go all the way. Each takes an optional speed and force from 0 to 1. The bridge sends <code>/gripper/state</code> back, with whether it is holding something. The fake robot has a fake gripper. URSim has none.</p>
+  <p>The tool point is at the centre of the fingertips with the gripper open, and it stays there. As the fingers close they also move out, so the centre of closed fingertips is about 2.4 cm past the tool point.</p>
+  <p>The station file for Blender can <a href="animaquina.html#s-gripper-live">show the gripper live</a>. So far that has only been tested with the fake gripper.</p>
 </section>
 
 <section>

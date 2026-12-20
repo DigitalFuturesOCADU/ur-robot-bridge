@@ -86,7 +86,7 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-
 .segmented button { border: none; border-radius: 0; background: var(--card); color: var(--ink); padding: 5px 12px; font-size: 13px; }
 .segmented button + button { border-left: 1px solid var(--line); }
 .segmented button.on { background: var(--accent); color: #fff; }
-#view3d { display: block; width: 100%; height: 420px; touch-action: none; cursor: grab; border-radius: 8px; background: var(--card); }
+#view3d { display: block; width: 100%; height: min(560px, 62vh); min-height: 380px; touch-action: none; cursor: grab; border-radius: 8px; background: var(--card); }
 #view3d:active { cursor: grabbing; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted); margin: 8px 0 6px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }

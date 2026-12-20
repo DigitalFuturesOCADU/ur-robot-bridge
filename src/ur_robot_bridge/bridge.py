@@ -59,7 +59,7 @@ from .messages import (
 )
 from .modes.clips import ClipPlayer, Recorder, clip_from_recording, pose_clip
 from .modes.follow import TURN_NOTICE, FollowMode, FollowState
-from .rotation import Quat, matrix, quat_from_rotvec, rotate, tool_angles, tool_orientation
+from .rotation import Quat, conj, matrix, mul, quat_from_rotvec, rotate, tool_angles, tool_orientation
 from .vec import Vec3
 
 log = logging.getLogger(__name__)
@@ -524,6 +524,7 @@ class Bridge:
             arm = None
             angles = None
             axes = None
+            flange_axes = None
             if robot.connected:
                 try:
                     pose = self.gate.actual_pose()
@@ -532,6 +533,8 @@ class Bridge:
                     here = quat_from_rotvec(tuple(pose[3:]))
                     angles = [round(v, 4) for v in tool_angles(base, here)]
                     axes = _axes(here)
+                    # The TCP may be turned from the flange, which is where the gripper is bolted on.
+                    flange_axes = _axes(mul(here, conj(quat_from_rotvec(self.config.tool.tcp_offset[3:]))))
                     q = self.gate.actual_joints()
                     arm = [[round(v, 4) for v in p] for p in kinematics.chain(q, self.config.tool.tcp_offset)]
                 except Exception:
@@ -566,6 +569,9 @@ class Bridge:
                 "pose": pose,
                 "angles": angles,
                 "axes": axes,
+                "flange_axes": flange_axes,
+                "table": self._table_info(),
+                "gripper_model": self._gripper_model(),
                 "angle_limits": {"yaw": self.config.limits.max_yaw, "tilt": self.config.limits.max_tilt},
                 "arm": arm,
                 "gripper": self._gripper_info(),
@@ -603,6 +609,17 @@ class Bridge:
                     "recording": self.recorder.status(),
                 },
             }
+
+    def _table_info(self) -> dict[str, Any]:
+        """The work surface, centred on the base, for drawing."""
+        (x, y), z = self.config.table.size, self.config.limits.table_z
+        return {"min": [-x / 2, -y / 2, z], "max": [x / 2, y / 2, z], "hole": self.config.table.hole}
+
+    def _gripper_model(self) -> str | None:
+        """The gripper to draw on the arm. None for a real arm with no gripper set, which may hold anything."""
+        if self.gripper is None and self.config.robot.target == "robot":
+            return None
+        return self.config.gripper.model
 
     def _gripper_info(self) -> dict[str, Any] | None:
         if self.gripper is None:

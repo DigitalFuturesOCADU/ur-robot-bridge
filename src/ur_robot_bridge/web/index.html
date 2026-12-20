@@ -38,7 +38,7 @@
           <button type="button" data-view="side">Side</button>
         </div>
       </div>
-      <canvas id="view3d" role="img" aria-label="3D view of the arm, the tool, the latest target and the workspace box"></canvas>
+      <canvas id="view3d" role="img" aria-label="3D view of the arm and gripper on the work surface, the latest target and the workspace box, with coordinates in centimetres"></canvas>
       <div class="legend">
         <span><i class="sw tool"></i>Tool</span>
         <span><i class="sw target"></i>Target</span>
@@ -52,7 +52,7 @@
         <p id="target-readout" class="mono muted">Target -</p>
         <p id="box-readout" class="mono muted"></p>
       </div>
-      <p class="hint">Drag to turn, scroll to zoom, double-click to reset. Dashed lines drop to the table to show height.</p>
+      <p class="hint">Numbers are centimetres in the robot base frame. Those along the table are x and y, and the bold ones are the box. Drag to turn, scroll to zoom in on the box, double-click to reset. Dashed lines drop to the table to show height.</p>
     </section>
 
     <section class="card" id="try-card">
@@ -260,6 +260,7 @@
     Closing this window stops the arm and quits the bridge.
   </footer>
 
+  <script src="/ui/gripper3d.js"></script>
   <script src="/ui/view3d.js"></script>
   <script src="/ui/app.js"></script>
 </body>

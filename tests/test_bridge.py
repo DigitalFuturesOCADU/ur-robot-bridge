@@ -1,5 +1,7 @@
 """The bridge core, driven through messages with a simulated clock."""
 
+import pytest
+
 from ur_robot_bridge.bridge import Bridge
 from ur_robot_bridge.driver.fake import FakeDriver
 from ur_robot_bridge.gripper import MODELS, FakeGripper
@@ -186,6 +188,33 @@ def test_status_has_the_arm_and_the_latest_target_for_the_3d_view():
     t = bridge.snapshot()["target"]
     assert t["requested"][0] > 0.4 and t["accepted"][0] == 0.4
     assert t["age"] == 0.5
+
+
+def test_status_has_the_table_and_the_gripper_for_the_3d_view():
+    bridge, driver, clock = make_bridge()
+    snap = bridge.snapshot()
+    assert snap["table"]["min"] == [-1.22, -1.22, bridge.config.limits.table_z]
+    assert snap["table"]["max"] == [1.22, 1.22, bridge.config.limits.table_z]
+    assert snap["table"]["hole"] == pytest.approx(0.24)
+    assert snap["gripper_model"] == "2F-140"
+    assert snap["flange_axes"] == snap["axes"]  # the example's TCP is straight out of the flange
+
+
+def test_the_gripper_is_drawn_on_the_flange_when_the_tcp_is_turned():
+    config = make_config(tool={"tcp_offset": [0, 0, 19.4, 0, 0, 90]})
+    bridge = Bridge(config, FakeDriver(pose=(0.0, -0.65, 0.4, 3.1416, 0.0, 0.0), tcp_offset=config.tool.tcp_offset))
+    bridge.start(run_loop=False)
+    snap = bridge.snapshot()
+    # The TCP's x is a quarter turn from the flange's, so it is the flange's y.
+    assert snap["axes"]["x"] == pytest.approx(snap["flange_axes"]["y"], abs=1e-3)
+    assert snap["axes"]["z"] == pytest.approx(snap["flange_axes"]["z"], abs=1e-3)
+
+
+def test_a_real_arm_with_no_gripper_set_shows_no_gripper():
+    config = make_config(robot={"target": "robot", "host": "127.0.0.1"}, gripper={"enabled": False})
+    assert Bridge(config, FakeDriver())._gripper_model() is None
+    config = make_config(gripper={"enabled": False})  # URSim's arm is shown with the course's gripper
+    assert Bridge(config, FakeDriver())._gripper_model() == "2F-140"
 
 
 def test_wrist3_far_from_zero_is_warned_about_at_start():

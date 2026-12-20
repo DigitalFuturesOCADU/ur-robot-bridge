@@ -193,3 +193,18 @@ def test_looser_joint_caps_are_warned_about():
     data = example_data()
     data["limits"]["max_joint_speed"] = 60.0
     assert any("max_joint_speed" in w for w in parse_config(data).warnings)
+
+
+def test_the_table_is_the_course_work_surface_unless_set():
+    data = example_data()
+    del data["table"]
+    assert parse_config(data).table == load_config(EXAMPLE).table
+    assert parse_config(data).table.size == (2.44, 2.44)
+    table = make_config(table={"size": [180, 90], "hole": 0}).table
+    assert table.size == (1.8, 0.9) and table.hole == 0
+
+
+@pytest.mark.parametrize("table", [{"size": [2.44, 2.44]}, {"size": [244]}, {"hole": -1}, {"hole": 300}, {"legs": 4}])
+def test_a_table_that_cannot_be_right_is_an_error(table):
+    with pytest.raises(ConfigError, match="table"):
+        make_config(table=table)

@@ -1,4 +1,5 @@
-// 3D view of the arm, the tool, the latest target and the workspace box.
+// 3D view of the arm and gripper on their work surface, with the latest target
+// and the workspace box, and the coordinates of both in centimetres.
 // With /look, the look point, the look axis and any held object too.
 // Plain canvas, no library. World units are metres in the robot base frame,
 // z up, as the bridge reports them.
@@ -7,8 +8,10 @@ const View3D = (() => {
   const canvas = document.getElementById("view3d");
   const ctx = canvas.getContext("2d");
   const FOV = (32 * Math.PI) / 180;
+  const MARGIN_PX = 26; // room around the table for its numbers
   const TRAIL_S = 4;
   const TARGET_FADE_S = 3;
+  const TABLE_THICK = 0.019;
   const VIEWS = {
     "3d": { ortho: false, yaw: -1.05, pitch: 0.42 },
     top: { ortho: true, top: true },
@@ -22,6 +25,7 @@ const View3D = (() => {
   let data = null; // latest snapshot parts
   let arm = null; // smoothed arm points
   let tool = null; // smoothed TCP
+  let grip = null; // smoothed gripper amount, 0 open to 1 closed
   let trail = []; // [{p, t}]
   let lastFrame = performance.now();
   let dirty = true;
@@ -44,52 +48,80 @@ const View3D = (() => {
     colors = {
       ink: v("--ink"), muted: v("--muted"), line: v("--line"), card: v("--card"), bg: v("--bg"),
       tool: v("--accent"), target: v("--ok"), clamped: v("--busy"), path: v("--busy"), stop: v("--stop"),
+      // The gripper's own greys, shaded by the light in gripperMark.
+      body: [168, 173, 180], arm: [128, 133, 141], dark: [92, 97, 104], pad: [58, 61, 66],
       x: "#d0453a", y: "#2f9e5a", z: "#3a6fd0", look: "#b04ac0",
     };
     dirty = true;
   }
 
-  // The scene's middle and size, from the box and the robot base.
-  function sceneFrame() {
-    // Frame the full box, so a smaller working area does not move the camera.
-    const ws = data.workspace.full || data.workspace;
-    const lo = [Math.min(ws.min[0], -0.1), Math.min(ws.min[1], -0.1), data.workspace.table_z];
-    const hi = [Math.max(ws.max[0], 0.1), Math.max(ws.max[1], 0.1), Math.max(ws.max[2], 0.8)];
-    const center = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] + 0.42 * (hi[2] - lo[2])];
-    const radius = len(sub(hi, lo)) / 2;
-    return { center, radius };
+  // What the camera must show: the whole work surface, the full box and the arm.
+  function scenePoints() {
+    const { min: a, max: b } = data.table;
+    // The full box, so a smaller working area does not move the camera.
+    const { min: c, max: d } = data.workspace.full || data.workspace;
+    const pts = [[0, 0, Math.max(d[2], 0.9)]];
+    for (const x of [a[0], b[0]]) for (const y of [a[1], b[1]]) pts.push([x, y, a[2]]);
+    for (const x of [c[0], d[0]]) for (const y of [c[1], d[1]]) for (const z of [c[2], d[2]]) pts.push([x, y, z]);
+    return pts;
   }
 
-  // Camera: returns a function from a world point to [screen x, screen y, depth].
+  function directions(c) {
+    if (c.top) return { r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, -1] };
+    const off = [Math.cos(c.pitch) * Math.cos(c.yaw), Math.cos(c.pitch) * Math.sin(c.yaw), Math.sin(c.pitch)];
+    const f = unit(mulv(off, -1));
+    const r = unit(cross(f, [0, 0, 1]));
+    return { r, u: cross(r, f), f };
+  }
+
+  // Camera: returns a function from a world point to [screen x, screen y, depth, pixels per metre].
+  // It also has `towards`, the direction from a point to the viewer.
   function camera() {
-    const { center, radius } = sceneFrame();
     const { w, h } = size;
-    const cx = w / 2;
-    const cy = h / 2;
-    let r, u, f;
-    if (cam.top) {
-      r = [1, 0, 0]; u = [0, 1, 0]; f = [0, 0, -1];
-    } else {
-      const off = [Math.cos(cam.pitch) * Math.cos(cam.yaw), Math.cos(cam.pitch) * Math.sin(cam.yaw), Math.sin(cam.pitch)];
-      f = unit([-off[0], -off[1], -off[2]]);
-      r = unit(cross(f, [0, 0, 1]));
-      u = cross(r, f);
-    }
+    const pts = scenePoints();
+    const full = data.workspace.full || data.workspace;
+    const boxMid = lerp(full.min, full.max, 0.5);
+    const { r, u, f } = directions(cam);
+    const room = [w - 2 * MARGIN_PX, h - 2 * MARGIN_PX];
+    // Zooming in moves the middle of the view from the base to the box.
+    const near = Math.min(1, Math.max(0, cam.zoom - 1));
+    const extent = (list) => {
+      const xs = list.map((p) => p[0]), ys = list.map((p) => p[1]);
+      return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    };
     if (cam.ortho) {
-      const scale = (Math.min(w, h) / (2 * radius)) * 1.05 * cam.zoom;
-      return (p) => {
-        const v = sub(p, center);
-        return [cx + scale * dot(v, r), cy - scale * dot(v, u), dot(v, f), scale];
-      };
+      const [x0, x1, y0, y1] = extent(pts.map((p) => [dot(p, r), dot(p, u)]));
+      const scale = Math.min(room[0] / (x1 - x0), room[1] / (y1 - y0)) * cam.zoom;
+      const mid = lerp([(x0 + x1) / 2, (y0 + y1) / 2], [dot(boxMid, r), dot(boxMid, u)], near);
+      const P = (p) => [w / 2 + scale * (dot(p, r) - mid[0]), h / 2 - scale * (dot(p, u) - mid[1]), dot(p, f), scale];
+      P.towards = () => mulv(f, -1);
+      return P;
     }
+    // Fit the view as it opens, and keep that distance while it is turned.
+    const start = directions(VIEWS["3d"]);
     const focal = h / 2 / Math.tan(FOV / 2);
-    const dist = (radius / Math.sin(FOV / 2)) * 0.72 / cam.zoom;
-    const eye = center.map((c, i) => c - f[i] * dist);
-    return (p) => {
+    const base = [0, 0, data.table.min[2] + 0.2];
+    const project = (p, d, dist) => {
+      const v = sub(p, base);
+      const z = Math.max(dot(v, d.f) + dist, 0.05);
+      return [(focal * dot(v, d.r)) / z, (-focal * dot(v, d.u)) / z];
+    };
+    let dist = 1.5, shift = 0;
+    for (; dist < 40; dist *= 1.03) {
+      const [x0, x1, y0, y1] = extent(pts.map((p) => project(p, start, dist)));
+      shift = -(y0 + y1) / 2;
+      if (2 * Math.max(-x0, x1) <= room[0] && y1 - y0 <= room[1]) break;
+    }
+    const centre = lerp(base, boxMid, near);
+    const eye = subv(centre, mulv(f, dist / cam.zoom));
+    const cy = h / 2 + shift * (1 - near);
+    const P = (p) => {
       const v = sub(p, eye);
       const z = Math.max(dot(v, f), 0.05);
-      return [cx + (focal * dot(v, r)) / z, cy - (focal * dot(v, u)) / z, z, focal / z];
+      return [w / 2 + (focal * dot(v, r)) / z, cy - (focal * dot(v, u)) / z, z, focal / z];
     };
+    P.towards = (p) => unit(sub(eye, p));
+    return P;
   }
 
   // Drawing helpers
@@ -134,9 +166,9 @@ const View3D = (() => {
     poly(P, pts, { ...style, close: true });
   }
 
-  function dotAt(P, p, radiusM, color, { ring = false, alpha = 1, minPx = 3 } = {}) {
+  function dotAt(P, p, radiusM, color, { ring = false, alpha = 1, minPx = 3, maxPx = Infinity } = {}) {
     const s = P(p);
-    const r = Math.max(minPx, radiusM * s[3]);
+    const r = Math.min(maxPx, Math.max(minPx, radiusM * s[3]));
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.beginPath();
@@ -146,13 +178,96 @@ const View3D = (() => {
     ctx.restore();
   }
 
+  function textAt(x, y, text, color, align = "left", weight = "") {
+    ctx.save();
+    ctx.font = `${weight} 11px system-ui, sans-serif`;
+    ctx.textAlign = align;
+    ctx.textBaseline = align === "center" ? "middle" : "alphabetic";
+    // An edge in the card's colour, so numbers stay readable over lines.
+    ctx.strokeStyle = colors.card;
+    ctx.lineWidth = 3;
+    ctx.lineJoin = "round";
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+    ctx.restore();
+  }
+
   function label(P, p, text, color, dx = 6, dy = -6) {
     const s = P(p);
-    ctx.save();
-    ctx.fillStyle = color;
-    ctx.font = "11px system-ui, sans-serif";
-    ctx.fillText(text, s[0] + dx, s[1] + dy);
-    ctx.restore();
+    textAt(s[0] + dx, s[1] + dy, text, color);
+  }
+
+  const cmText = (m) => String(Math.round(m * 1000) / 10 || 0);
+
+  // The work surface: its whole top with the seam and the hole for the base, a
+  // 10 cm grid, and its x and y in centimetres along the two nearest edges.
+  function drawTable(P) {
+    const { min: [x0, y0, z], max: [x1, y1], hole } = data.table;
+    const under = z - TABLE_THICK;
+    const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    const normals = [[0, -1, 0], [1, 0, 0], [0, 1, 0], [-1, 0, 0]];
+    corners.forEach((a, i) => {
+      const b = corners[(i + 1) % 4];
+      if (dot(P.towards([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, z]), normals[i]) <= 0) return;
+      poly(P, [[...a, z], [...b, z], [...b, under], [...a, under]], { fill: colors.line, stroke: colors.muted, close: true });
+    });
+    poly(P, corners.map((c) => [...c, z]), { fill: colors.bg, stroke: colors.muted, width: 1.25, close: true });
+    const lines = (lo, hi, step) => {
+      const out = [];
+      for (let k = Math.ceil(lo / step - 1e-6); k * step <= hi + 1e-6; k++) out.push(k * step);
+      return out;
+    };
+    for (const x of lines(x0, x1, 0.1)) line(P, [x, y0, z], [x, y1, z], colors.line, 1, null, 0.7);
+    for (const y of lines(y0, y1, 0.1)) line(P, [x0, y, z], [x1, y, z], colors.line, 1, null, 0.7);
+    line(P, [0, y0, z], [0, y1, z], colors.muted, 1, null, 0.6); // where the two sheets meet
+    if (hole > 0) flatCircle(P, [0, 0], hole / 2, z, { fill: colors.line, stroke: colors.muted });
+
+    const view = P.towards([0, 0, z]);
+    const flat = Math.abs(view[2]) < 0.05; // seen from the side, so numbers go under the edge
+    const numbers = (axis, lo, hi, edge, out) => {
+      const at = (v, gap) => (axis === "x" ? [v, edge + out * gap, z] : [edge + out * gap, v, z]);
+      const a = P(at(lo, 0)), b = P(at(hi, 0));
+      const perMetre = Math.hypot(a[0] - b[0], a[1] - b[1]) / (hi - lo);
+      const step = [0.2, 0.4, 1].find((s) => s * perMetre >= 30);
+      if (!step) return;
+      const drop = flat ? 14 : 0;
+      const values = lines(lo, hi, step);
+      values.forEach((v, i) => {
+        const s = P(at(v, flat ? 0 : 0.07));
+        const last = i === values.length - 1; // the last one names the axis
+        textAt(s[0], s[1] + drop, last ? `${axis} ${cmText(v)}` : cmText(v), last ? colors[axis] : colors.muted, "center", last ? "600" : "");
+      });
+    };
+    if (cam.top) { numbers("x", x0, x1, y0, -1); numbers("y", y0, y1, x0, -1); return; }
+    numbers("x", x0, x1, view[1] < 0 ? y0 : y1, view[1] < 0 ? -1 : 1);
+    numbers("y", y0, y1, view[0] < 0 ? x0 : x1, view[0] < 0 ? -1 : 1);
+  }
+
+  // The box's coordinates: x and y at its floor's corners, z at its floor and top.
+  function boxNumbers(P, ws) {
+    const [x0, y0, z0] = ws.min, [x1, y1, z1] = ws.max;
+    const mid = P([(x0 + x1) / 2, (y0 + y1) / 2, z0]);
+    const from = cam.top ? null : directions(cam).f;
+    const seesX = cam.top || Math.abs(from[0]) < 0.97 || Math.abs(from[2]) > 0.05;
+    const seesY = cam.top || Math.abs(from[1]) < 0.97 || Math.abs(from[2]) > 0.05;
+    const seen = new Set();
+    for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) {
+      const text = seesX && seesY ? `${cmText(x)}, ${cmText(y)}` : seesX ? `x ${cmText(x)}` : `y ${cmText(y)}`;
+      if (seen.has(text)) continue; // seen from the side, two corners are one
+      seen.add(text);
+      const s = P([x, y, z0]);
+      const left = s[0] < mid[0];
+      const below = cam.top ? s[1] > mid[1] : s[1] >= mid[1] - 2;
+      textAt(s[0] + (left ? -5 : 5), s[1] + (below ? 13 : -5), text, colors.ink, left ? "right" : "left", "600");
+    }
+    if (cam.top) return;
+    // z on the upright edge furthest to the right, clear of the arm and the base.
+    const edge = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].reduce((a, b) => (P([...b, z0])[0] > P([...a, z0])[0] ? b : a));
+    for (const [z, dy] of [[z0, -20], [z1, 4]]) {
+      const s = P([...edge, z]);
+      textAt(s[0] + 6, s[1] + dy, `z ${cmText(z)}`, colors.ink, "left", "600");
+    }
   }
 
   // A point's drop line and shadow on the table, so its height reads at a glance.
@@ -178,6 +293,32 @@ const View3D = (() => {
     line(P, subv(palm, half), subv(p, half), color, 2.5, null, alpha);
   }
 
+  // The gripper itself, bolted to the flange: solid parts, farthest first.
+  function drawGripper(P, flange, axes, model, closed) {
+    const turn = (v) => addv(addv(mulv(axes.x, v[0]), mulv(axes.y, v[1])), mulv(axes.z, v[2]));
+    const { base, slices } = Gripper3D.parts(model, closed);
+    const palm = addv(flange, mulv(axes.z, 0.055)); // where the base ends
+    const towards = P.towards(palm);
+    const order = dot(towards, axes.y) > 0 ? slices : [...slices].reverse();
+    const groups = dot(towards, axes.z) > 0 ? [base, ...order] : [...order, base];
+    const faces = groups.flatMap((group) => group
+      .map((face) => {
+        const pts = face.pts.map((p) => addv(flange, turn(p)));
+        const mid = mulv(pts.reduce(addv), 1 / pts.length);
+        return { ...face, pts, n: turn(face.n), mid, depth: P(mid)[2] };
+      })
+      .filter((face) => dot(P.towards(face.mid), face.n) > 0) // the rest face away
+      .sort((a, b) => b.depth - a.depth));
+    const { r, u, f } = directions(cam);
+    const light = unit(addv(addv(mulv(u, 0.7), mulv(r, -0.45)), mulv(f, -0.6)));
+    for (const { pts, n, kind, smooth } of faces) {
+      const shade = 0.72 + 0.4 * Math.max(0, dot(n, light));
+      const rgb = (k) => `rgb(${colors[kind].map((c) => Math.round(Math.min(255, c * k))).join(",")})`;
+      // Round sides are outlined in their own colour, so they read as one surface.
+      poly(P, pts, { fill: rgb(shade), stroke: rgb(smooth ? shade : shade * 0.6), width: 0.75, close: true });
+    }
+  }
+
   function draw() {
     const now = performance.now();
     const dt = Math.min(0.1, (now - lastFrame) / 1000);
@@ -199,6 +340,11 @@ const View3D = (() => {
       if (len(sub(tool, data.position)) > 1e-4) moving = true;
     }
 
+    if (data.closed !== null) {
+      grip = grip === null ? data.closed : grip + (data.closed - grip) * k;
+      if (Math.abs(grip - data.closed) > 1e-3) moving = true;
+    }
+
     const P = camera();
     const ws = data.workspace;
     const tz = ws.table_z;
@@ -206,12 +352,7 @@ const View3D = (() => {
     const [x1, y1, z1] = ws.max;
     const full = ws.full || ws;
 
-    // Table, with a 10 cm grid.
-    const tx0 = Math.min(full.min[0], -0.2) - 0.2, tx1 = Math.max(full.max[0], 0.2) + 0.2;
-    const ty0 = Math.min(full.min[1], -0.2) - 0.15, ty1 = Math.max(full.max[1], 0.2) + 0.15;
-    poly(P, [[tx0, ty0, tz], [tx1, ty0, tz], [tx1, ty1, tz], [tx0, ty1, tz]], { fill: colors.bg, stroke: colors.line, close: true });
-    for (let x = Math.ceil(tx0 * 10) / 10; x <= tx1 + 1e-9; x += 0.1) line(P, [x, ty0, tz], [x, ty1, tz], colors.line, 1, null, 0.7);
-    for (let y = Math.ceil(ty0 * 10) / 10; y <= ty1 + 1e-9; y += 0.1) line(P, [tx0, y, tz], [tx1, y, tz], colors.line, 1, null, 0.7);
+    drawTable(P);
 
     // Robot base and its axes.
     flatCircle(P, [0, 0], 0.095, tz, { fill: colors.muted, alpha: 0.35, stroke: colors.muted });
@@ -223,7 +364,8 @@ const View3D = (() => {
     label(P, [0, axis, tz], "y", colors.y, 4, 4);
     label(P, [0, 0, tz + axis], "z", colors.z, 4, 0);
 
-    // Workspace box: floor tinted, edges drawn. When the working area is
+    // Workspace box: floor tinted, edges drawn, and its outline on the table
+    // below. When the working area is
     // smaller, the full box is drawn faint and dashed around it.
     const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
     if (!ws.is_full && ws.full) {
@@ -231,6 +373,7 @@ const View3D = (() => {
       const f = (i) => [i & 1 ? fx1 : fx0, i & 2 ? fy1 : fy0, i & 4 ? fz1 : fz0];
       for (const [a, b] of EDGES) line(P, f(a), f(b), colors.muted, 1, [4, 4], 0.6);
     }
+    poly(P, [[x0, y0, tz], [x1, y0, tz], [x1, y1, tz], [x0, y1, tz]], { stroke: colors.ink, dash: [2, 4], alpha: 0.45, close: true });
     poly(P, [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]], { fill: colors.tool, alpha: 0.06, close: true });
     const c = (i) => [i & 1 ? x1 : x0, i & 2 ? y1 : y0, i & 4 ? z1 : z0];
     for (const [a, b] of EDGES) line(P, c(a), c(b), colors.ink, 1.25, null, 0.55);
@@ -257,19 +400,29 @@ const View3D = (() => {
       line(P, trail[i - 1].p, trail[i].p, colors.tool, 3, null, Math.max(0, 0.9 * (1 - age / TRAIL_S)));
     }
 
-    // The arm, far segments first.
+    // The arm, far segments first, with the gripper in its place among them.
     if (arm) {
+      const flange = arm[arm.length - 2];
+      const model = data.flangeAxes && data.gripperModel;
       const segs = [];
-      for (let i = 1; i < arm.length; i++) segs.push([arm[i - 1], arm[i], i]);
-      segs.sort((a, b) => P(lerp(b[0], b[1], 0.5))[2] - P(lerp(a[0], a[1], 0.5))[2]);
-      for (const [a, b, i] of segs) {
+      for (let i = 1; i < arm.length; i++) {
         const isTool = i === arm.length - 1;
-        const s = P(lerp(a, b, 0.5));
-        const width = Math.max(2, (isTool ? 0.03 : 0.07) * s[3]);
-        line(P, a, b, isTool ? colors.ink : colors.muted, width, null, isTool ? 0.85 : 0.75);
+        const [a, b] = [arm[i - 1], arm[i]];
+        const depth = P(lerp(a, b, 0.5))[2];
+        if (isTool && model) {
+          segs.push({ depth, draw: () => drawGripper(P, flange, data.flangeAxes, model, grip || 0) });
+          continue;
+        }
+        segs.push({ depth, draw: () => {
+          const width = Math.max(2, (isTool ? 0.03 : 0.07) * P(lerp(a, b, 0.5))[3]);
+          line(P, a, b, isTool ? colors.ink : colors.muted, width, null, isTool ? 0.85 : 0.75);
+          for (const p of [a, b]) if (p !== arm[0] && p !== arm[arm.length - 1]) dotAt(P, p, 0.035, colors.muted, { alpha: 0.9, minPx: 2 });
+        } });
       }
-      for (let i = 1; i < arm.length - 1; i++) dotAt(P, arm[i], 0.035, colors.muted, { alpha: 0.9, minPx: 2 });
+      segs.sort((a, b) => b.depth - a.depth);
+      for (const seg of segs) seg.draw();
     }
+    boxNumbers(P, ws);
 
     // Target: as accepted (inside the box) and as sent, when it was clamped or rejected.
     if (target && targetAlpha > 0) {
@@ -307,7 +460,7 @@ const View3D = (() => {
     }
 
     // The tool last, on top, with its pointing direction and turn.
-    if (tool && data.axes) toolMark(P, tool, data.axes, colors.tool, 1);
+    if (tool && data.axes && !data.gripperModel) toolMark(P, tool, data.axes, colors.tool, 1);
     if (tool && data.axes) {
       // The tool's own axes, so the look axis is easy to pick. The chosen one is longer.
       for (const k of ["x", "y", "z"]) {
@@ -322,7 +475,7 @@ const View3D = (() => {
       line(P, tool, addv(tool, mulv(pointing, look.length)), colors.ink, 5, null, 0.55);
     }
     if (tool) {
-      dotAt(P, tool, 0.016, colors.tool);
+      dotAt(P, tool, 0.016, colors.tool, { maxPx: 7 });
       label(P, tool, "tool", colors.tool);
     }
 
@@ -401,6 +554,10 @@ const View3D = (() => {
         arm: s.arm,
         position: s.position,
         axes: s.axes,
+        flangeAxes: s.flange_axes,
+        table: s.table,
+        gripperModel: s.gripper_model,
+        closed: s.gripper && s.gripper.connected ? s.gripper.closed : null,
         target: s.target,
         look: s.look,
         clipPath: s.clips && s.clips.playing ? s.clips.playing.path : null,

@@ -124,6 +124,15 @@ class LimitsConfig:
 
 
 @dataclass(frozen=True)
+class TableConfig:
+    """The work surface around the arm, centred on its base. Drawn in the window, never a limit."""
+
+    # Metres here. The file gives them in cm. The defaults are the course's work surface.
+    size: tuple[float, float] = (2.44, 2.44)  # along x and y
+    hole: float = 0.24  # diameter of the hole the base comes up through, 0 for none
+
+
+@dataclass(frozen=True)
 class FilterConfig:
     min_cutoff: float = 1.0
     beta: float = 0.5
@@ -186,6 +195,7 @@ class Config:
     robot: RobotConfig
     tool: ToolConfig
     limits: LimitsConfig
+    table: TableConfig = field(default_factory=TableConfig)
     filter: FilterConfig = field(default_factory=FilterConfig)
     servo: ServoConfig = field(default_factory=ServoConfig)
     ports: PortsConfig = field(default_factory=PortsConfig)
@@ -214,7 +224,7 @@ def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> Config:
 
     A relative clips folder is taken from base_dir, the config file's folder.
     """
-    known = {"robot", "tool", "limits", "filter", "servo", "ports", "network", "clips", "gripper", "look"}
+    known = {"robot", "tool", "limits", "table", "filter", "servo", "ports", "network", "clips", "gripper", "look"}
     _no_unknown("", data, known)
     for required in ("robot", "tool", "limits"):
         if required not in data:
@@ -223,6 +233,7 @@ def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> Config:
     robot = _robot(_table(data, "robot"))
     tool = _tool(_table(data, "tool"))
     limits, warnings = _limits(_table(data, "limits"))
+    work_table = _work_table(_table(data, "table"))
     filt = _filter(_table(data, "filter"))
     servo = _servo(_table(data, "servo"))
     ports = _ports(_table(data, "ports"))
@@ -237,7 +248,7 @@ def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> Config:
             f"The box floor is {units.cm_text(clearance)} above the table top. "
             "Check that the gripper clears the table."
         )
-    return Config(robot, tool, limits, filt, servo, ports, network, clips, gripper, look, tuple(warnings))
+    return Config(robot, tool, limits, work_table, filt, servo, ports, network, clips, gripper, look, tuple(warnings))
 
 
 # Sections
@@ -323,6 +334,19 @@ def _limits(t: dict[str, Any]) -> tuple[LimitsConfig, list[str]]:
         **si,  # type: ignore[arg-type]
     )
     return limits, warnings
+
+
+def _work_table(t: dict[str, Any]) -> TableConfig:
+    """Read [table] in centimetres, and return it in metres."""
+    _no_unknown("table", t, {"size", "hole"})
+    d = TableConfig()
+    size = _vec(t, "table", "size", 2) if "size" in t else tuple(units.cm(v) for v in d.size)
+    hole = _num(t, "table", "hole", default=units.cm(d.hole))
+    if min(size) < 10.0:
+        raise ConfigError("table.size must be at least 10 cm each way. Check the units are centimetres.")
+    if not 0 <= hole < min(size):
+        raise ConfigError("table.hole must be 0 or more, and smaller than the table")
+    return TableConfig((units.m(size[0]), units.m(size[1])), units.m(hole))
 
 
 def _filter(t: dict[str, Any]) -> FilterConfig:

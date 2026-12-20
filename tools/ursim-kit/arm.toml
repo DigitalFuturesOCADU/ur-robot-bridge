@@ -40,6 +40,12 @@ max_yaw = 90.0            # degrees, how far /target may turn the tool either wa
 max_tilt = 30.0           # degrees, how far /target may tilt the tool about x or y
 max_look_turn = 90.0      # degrees, how far /look may turn the tool from its resting angle
 
+[table]
+# The work surface, centred on the robot base. The window draws it. It is not a
+# limit: where the gripper tip may go is the box above.
+size = [244.0, 244.0]     # cm along x and y
+hole = 24.0               # cm, diameter of the hole around the base
+
 [look]
 # /look places the tool on a line from a point this high above the base to the
 # look point, short of the look point by the distance sent. Higher means the

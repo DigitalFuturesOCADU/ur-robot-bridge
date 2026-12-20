@@ -11,6 +11,9 @@
 #
 # URSim's files are kept in ~/Documents/ur-robot-bridge/ursim, so the safety
 # confirmation is done once. Every port is open to this computer only.
+#
+# The Robotiq gripper's URCap is Robotiq's software, and their licence does not
+# let anyone else hand it out. So the kit downloads it from Robotiq, once.
 
 set -euo pipefail
 
@@ -19,6 +22,9 @@ NAME="ursim"
 MODEL="UR10"
 PORTS="6080 29999 30001-30004"
 PENDANT="http://localhost:6080/vnc.html?autoconnect=true&resize=scale"
+URCAP_ZIP="UCG-3.48.0.zip"
+URCAP_URL="https://blog.robotiq.com/hubfs/support-files/$URCAP_ZIP"
+URCAP_SHA256="7afaabb20728c0cf63d3f906da4e19e9d149e46aa89b7a5118e09a5c21cb836c"
 
 KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DATA="${URSIM_DATA:-$HOME/Documents/ur-robot-bridge/ursim}"
@@ -46,7 +52,74 @@ helper() {  # run the helper inside the running container
 
 copy_kit() {  # the helper and config go into the data folder, which the container sees as /kit
   mkdir -p "$DATA/kit"
-  cp "$KIT/ursim_helper.py" "$KIT/arm.toml" "$DATA/kit/"
+  cp "$KIT/ursim_helper.py" "$KIT/ursim_gripper.py" "$KIT/arm.toml" "$DATA/kit/"
+}
+
+first_file() {  # the first file matching a pattern, or nothing
+  local f
+  for f in "$@"; do
+    if [ -f "$f" ]; then printf '%s' "$f"; return; fi
+  done
+}
+
+sha256() {
+  if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d ' ' -f 1
+  else sha256sum "$1" | cut -d ' ' -f 1; fi
+}
+
+no_urcap() {
+  say "$1"
+  say "URSim will start without the gripper. To add it by hand:"
+  say "  1. Go to robotiq.com/support, choose the 2F-85 and 2F-140 gripper, then Universal Robots,"
+  say "     and download the gripper software, $URCAP_ZIP."
+  say "  2. Put the zip, as it is, in $DATA/urcaps"
+  say "  3. Run: bash ursim.sh down, then bash ursim.sh up"
+}
+
+get_urcap() {  # Robotiq's gripper URCap, as the .jar URSim loads
+  local dir="$DATA/urcaps" zip urcap downloaded=""
+  mkdir -p "$dir"
+  if [ -n "$(first_file "$dir"/*.jar)" ]; then return; fi
+  urcap="$(first_file "$dir"/*.urcap)"
+  if [ -z "$urcap" ]; then
+    zip="$(first_file "$dir"/UCG-*.zip)"
+    if [ -z "$zip" ]; then
+      say "Downloading the Robotiq gripper's URCap from Robotiq. It is 28 MB and happens once."
+      say "It is Robotiq's software, under Robotiq's licence."
+      zip="$dir/$URCAP_ZIP"
+      if ! curl -fsSL --retry 2 -o "$zip.part" "$URCAP_URL"; then
+        rm -f "$zip.part"
+        no_urcap "The download did not finish."
+        return
+      fi
+      if [ "$(sha256 "$zip.part")" != "$URCAP_SHA256" ]; then
+        rm -f "$zip.part"
+        no_urcap "Robotiq's file is not the one this kit was tested with, so it was not used."
+        return
+      fi
+      mv "$zip.part" "$zip"
+      downloaded=1
+    fi
+    if ! unzip -o -q -j "$zip" '*.urcap' -d "$dir"; then
+      no_urcap "Could not open $zip."
+      return
+    fi
+    urcap="$(first_file "$dir"/*.urcap)"
+    if [ -z "$urcap" ]; then
+      no_urcap "There is no URCap in $zip."
+      return
+    fi
+    if [ -n "$downloaded" ]; then rm -f "$zip"; fi
+    mv "$urcap" "${urcap%.urcap}.jar"  # URSim loads .jar files
+  else
+    cp "$urcap" "${urcap%.urcap}.jar"
+  fi
+  say "The gripper's URCap is ready: $(basename "$urcap")"
+}
+
+start_gripper() {  # the stand-in gripper, when the URCap is there to talk to it
+  if [ -z "$(first_file "$DATA/urcaps"/*.jar)" ]; then return; fi
+  docker exec -d "$NAME" python3 /kit/ursim_gripper.py
 }
 
 seed() {  # URSim's default programs folder, the first time only
@@ -61,7 +134,8 @@ seed() {  # URSim's default programs folder, the first time only
 
 start() {
   local args=(run -d --name "$NAME" --platform linux/amd64 -e "ROBOT_MODEL=$MODEL"
-    -v "$DATA/programs:/ursim/programs.$MODEL" -v "$DATA/kit:/kit:ro")
+    -v "$DATA/programs:/ursim/programs.$MODEL" -v "$DATA/kit:/kit:ro"
+    -v "$DATA/urcaps:/urcaps:ro")
   for p in $PORTS; do args+=(-p "127.0.0.1:$p:$p"); done
   docker "${args[@]}" "$IMAGE" >/dev/null
 }
@@ -96,10 +170,12 @@ up() {
         docker pull --platform linux/amd64 "$IMAGE"
       fi
       seed
+      get_urcap
       start
       say "Starting URSim. This takes a minute or two, longer the first time."
       ;;
   esac
+  start_gripper
   for _ in $(seq 1 120); do
     curl -s -o /dev/null "http://localhost:6080/vnc.html" && break
     sleep 2

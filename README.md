@@ -90,7 +90,7 @@ The bridge can drive URSim, Universal Robots' simulator, in Docker. Install Dock
 uv run python scripts/ursim.py up
 ```
 
-The first start copies URSim's default programs into `ursim/`, which is not committed. Open the pendant at http://localhost:6080/vnc.html and confirm the safety configuration, once. The script waits for that, then sets URSim's TCP from the example config, powers on, releases the brakes and moves the tool into the box. It uses the same helper as the students' kit, `tools/ursim-kit/ursim_helper.py`, and never confirms the safety configuration itself.
+The first start copies URSim's default programs into `ursim/`, which is not committed. Open the pendant at http://localhost:6080/vnc.html and confirm the safety configuration, once. The script waits for that, then sets URSim's TCP from the example config and its payload to the gripper's, powers on, releases the brakes and moves the tool into the box. It uses the same helper as the students' kit, `tools/ursim-kit/ursim_helper.py`, and never confirms the safety configuration itself.
 
 ```bash
 uv run python scripts/ursim.py home     # move the tool into the box
@@ -100,7 +100,7 @@ uv run pytest -m ursim                  # integration tests, these move the simu
 
 `scripts/ursim.py` also has `status`, `unstop` (clear a protective stop) and `down`.
 
-Students use the URSim kit in [tools/ursim-kit](tools/ursim-kit/) instead, which needs only Docker Desktop and points the packaged app at URSim while it runs. The website's Simulator page walks through it.
+Students use the URSim kit in [tools/ursim-kit](tools/ursim-kit/) instead, which needs only Docker Desktop and points the packaged app at URSim while it runs. It also downloads Robotiq's gripper URCap from Robotiq and runs a stand-in gripper, so pendant programs with gripper steps run in simulation. The website's Simulator page walks through it.
 
 ### Website
 

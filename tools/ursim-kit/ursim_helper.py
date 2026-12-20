@@ -11,8 +11,10 @@ inside the container.
 
 Setup waits for a person to confirm the safety configuration on the
 simulated pendant, once, as on a real arm. It never confirms it itself. Then
-it sets the TCP from the config, powers on, releases the brakes and moves
-the tool into the box.
+it sets the TCP from the config and the gripper's payload, hands the tool
+connector to Robotiq's URCap when the kit has a gripper for it, powers on, releases
+the brakes and moves the tool into the box. It leaves the safety settings as
+URSim has them.
 """
 
 from __future__ import annotations
@@ -30,6 +32,30 @@ DASHBOARD = ("127.0.0.1", 29999)
 SCRIPT_PORT = ("127.0.0.1", 30002)
 INSTALLATION = Path("/ursim/programs/default.installation")
 WAIT_FOR_CONFIRMATION_S = 15 * 60
+URCAP_SOCKET = ("127.0.0.1", 63352)  # Robotiq's URCap, when the kit has loaded it
+
+# The Robotiq 2F-140 on the wrist, with its coupling: 1013 g, centre of mass
+# 75.5 mm from the tool flange along z. From Robotiq's "2F-85 & 2F-140
+# Instruction Manual for Universal Robots", revision 2026/03/17, section 5.2.3
+# (Center of mass, tool center point and moment of inertia). It is the gripper
+# alone. Anything the gripper holds adds to it.
+GRIPPER_MASS_KG = 1.013
+GRIPPER_CENTRE_OF_MASS_M = (0.0, 0.0, 0.0755)
+
+# What the pendant saves for Installation > General > Tool I/O > Controlled by
+# Robotiq_Grippers, with URCap 3.48.0. The lab's arms are set the same way
+# (docs/LAB_SETUP.md), and the URCap looks for a gripper on the tool connector
+# only when it is. The kit sets it when its stand-in gripper is there to answer.
+URCAPS = Path("/urcaps")
+STAND_IN = Path(__file__).with_name("ursim_gripper.py")
+TOOL_IO_FREE = "<ResourceControlSettings/>"
+TOOL_IO_ROBOTIQ = (
+    "<ResourceControlSettings>\n"
+    '    <Resource ResourceId="ToolIOInterfaceControllable" '
+    'ControllerId="com.robotiq.urcap.gripper:com.robotiq.grippers.infra.resource.ControllableResourceModelHandler" '
+    'ControllerDisplayName="Robotiq_Grippers" ControllerVendorName="Robotiq Inc."/>\n'
+    "  </ResourceControlSettings>"
+)
 
 
 def read_config(path: str) -> dict:
@@ -71,6 +97,49 @@ def set_tcp(config_path: str) -> bool:
     return True
 
 
+def set_payload() -> bool:
+    """Write the gripper's mass and centre of mass into URSim's installation as
+    its payload, when the payload is still URSim's empty one. A payload someone
+    has set on the pendant is left alone. Returns True when it changed."""
+    text = read_installation()
+    payload = re.compile(r'(<Payload [^>]*\bmass=")([^"]*)("[^>]*\bcenterOfGravity=")([^"]*)(")')
+    found = None
+    for m in payload.finditer(text):
+        if 'defaultPayload="true"' in m.group(0):
+            found = m
+    if found is None or float(found.group(2)) != 0.0:
+        return False
+    centre = ", ".join(_number(v) for v in GRIPPER_CENTRE_OF_MASS_M)
+    new = found.group(1) + _number(GRIPPER_MASS_KG) + found.group(3) + centre + found.group(5)
+    text = text[:found.start()] + new + text[found.end():]
+    INSTALLATION.write_bytes(gzip.compress(text.encode("utf-8")))
+    print(f"Set the payload to the gripper's: {GRIPPER_MASS_KG:.3f} kg, "
+          f"centre {GRIPPER_CENTRE_OF_MASS_M[2] * 1000:.1f} mm along z")
+    return True
+
+
+def urcap_loaded() -> bool:
+    return any(URCAPS.glob("Robotiq_Grippers*.jar"))
+
+
+def has_gripper() -> bool:
+    """Robotiq's URCap is loaded and the kit's stand-in gripper is beside this
+    file. The developers' script loads the URCap with no gripper."""
+    return urcap_loaded() and STAND_IN.exists()
+
+
+def set_tool_io() -> bool:
+    """Hand the tool connector to Robotiq's URCap, when the kit has a gripper
+    for it to find and nothing controls the connector yet. Returns True when it
+    changed."""
+    text = read_installation()
+    if not has_gripper() or TOOL_IO_FREE not in text:
+        return False
+    INSTALLATION.write_bytes(gzip.compress(text.replace(TOOL_IO_FREE, TOOL_IO_ROBOTIQ, 1).encode("utf-8")))
+    print("Set Tool I/O to be controlled by Robotiq_Grippers, as on the lab's arms")
+    return True
+
+
 def _number(v: float) -> str:
     return repr(round(v, 6) + 0.0)
 
@@ -108,11 +177,19 @@ def mode() -> str:
     return dashboard("robotmode").rsplit(" ", 1)[-1]
 
 
-def wait_for(modes: tuple[str, ...], seconds: float) -> bool:
+def ask_until(command: str, while_in: str, until: tuple[str, ...], seconds: float) -> bool:
+    """Send a dashboard command until the robot reaches one of the modes. The
+    pendant answers before it has reached URSim's controller, and a command
+    sent in that gap is lost, so it is asked again while nothing has happened."""
     deadline = time.monotonic() + seconds
+    asked = 0.0
     while time.monotonic() < deadline:
-        if mode() in modes:
+        now = mode()
+        if now in until:
             return True
+        if now == while_in and time.monotonic() - asked > 5.0:
+            dashboard(command)
+            asked = time.monotonic()
         time.sleep(1.0)
     return False
 
@@ -131,19 +208,23 @@ def setup(config_path: str) -> None:
                 sys.exit("Gave up waiting. Confirm the safety configuration, then start the kit again.")
             time.sleep(2.0)
         print("Safety configuration confirmed")
-    if set_tcp(config_path):
+    changed = set_tcp(config_path)
+    changed = set_payload() or changed
+    changed = set_tool_io() or changed
+    if changed:
         dashboard("load installation default.installation")
         time.sleep(3.0)
     if mode() != "RUNNING":
         dashboard("close popup")
-        dashboard("power on")
-        if not wait_for(("IDLE", "RUNNING"), 90):
+        if not ask_until("power on", while_in="POWER_OFF", until=("IDLE", "RUNNING"), seconds=120):
             sys.exit("URSim did not power on. Look at the pendant, then start the kit again.")
-        dashboard("brake release")
-        if not wait_for(("RUNNING",), 90):
+        if not ask_until("brake release", while_in="IDLE", until=("RUNNING",), seconds=90):
             sys.exit("The brakes did not release. Look at the pendant.")
     print("URSim is on, with the brakes released")
     home(config_path)
+    if has_gripper():
+        print("The simulated gripper is on the tool connector. Activate it on the pendant before a")
+        print("program uses it: Installation > URCaps > Gripper > Activate.")
 
 
 def home(config_path: str) -> None:
@@ -194,10 +275,28 @@ def unstop() -> None:
     print(dashboard("safetystatus"))
 
 
+def gripper_status() -> str:
+    """What Robotiq's URCap says about the gripper, in a few words."""
+    try:
+        with socket.create_connection(URCAP_SOCKET, timeout=2.0) as s:
+            s.settimeout(2.0)
+
+            def get(name: str) -> str:
+                s.sendall(f"GET {name}\n".encode())
+                return s.recv(200).decode().strip().removeprefix(name).strip()
+
+            if get("SID") in ("", "[]"):
+                return "Robotiq's URCap is loaded, but no gripper answers it yet"
+            return "simulated, activated" if get("STA") == "3" else "simulated, not activated yet"
+    except OSError:
+        return "none. Robotiq's URCap is not loaded"
+
+
 def status() -> None:
     try:
         print(f"Robot: {mode()}")
         print(dashboard("safetystatus").replace("Safetystatus", "Safety"))
+        print(f"Gripper: {gripper_status()}")
     except OSError:
         print("URSim is starting and not answering yet")
 

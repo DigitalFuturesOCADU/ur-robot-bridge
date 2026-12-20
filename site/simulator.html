@@ -33,6 +33,7 @@
   <h1>The simulator</h1>
   <p class="lede">URSim is Universal Robots' own simulator: the real robot controller and the real pendant, in a browser tab. The URSim kit starts it and sets it up for the bridge with one command.</p>
   <p>The fake robot in the app goes wherever it is told. URSim behaves like the arm. It refuses points it cannot reach, stops at joint limits, and shows the same screens as the pendant in the lab. Test your piece on it before your first session on the arm.</p>
+  <p>URSim also runs programs made on the pendant itself, with no app, and the kit gives it a stand-in gripper so a program can open and close. <a href="#part-pendant">Part 3</a> makes one, and <a href="#part-usb">Part 4</a> takes it to the arm.</p>
   <figure class="framed">
     <img src="assets/img/ursim-move-base.png" alt="URSim's pendant on the Move tab, with Feature set to Base, showing the arm, the tool position in millimetres and the six joint angles.">
     <figcaption>URSim's pendant, in a browser tab. The same screens as the pendant on the arm.</figcaption>
@@ -65,12 +66,13 @@
   <section class="step" id="s-kit" data-title="Get the URSim kit">
     <div class="step-head"><span class="num"></span><h3>Get the URSim kit</h3></div>
     <p><a class="button" href="downloads/ursim-kit.zip">Download ursim-kit.zip</a></p>
-    <p>Unzip it somewhere you will find again, such as your Documents folder. The kit is four small files:</p>
+    <p>Unzip it somewhere you will find again, such as your Documents folder. The kit is five small files:</p>
     <div class="table-wrap"><table>
       <tr><th>File</th><th>What it is</th></tr>
       <tr><td><code>ursim.sh</code></td><td>The macOS script</td></tr>
       <tr><td><code>ursim.cmd</code>, <code>ursim.ps1</code></td><td>The Windows script</td></tr>
       <tr><td><code>ursim_helper.py</code></td><td>The part that runs inside Docker. Your computer does not need Python.</td></tr>
+      <tr><td><code>ursim_gripper.py</code></td><td>The stand-in gripper. It runs inside Docker too.</td></tr>
       <tr><td><code>arm.toml</code></td><td>The bridge's settings for URSim</td></tr>
     </table></div>
   </section>
@@ -105,7 +107,7 @@
         <div class="code"><pre>.\ursim up</pre></div>
       </div>
     </div>
-    <p>The first time, it downloads URSim from Docker Hub, about 3 GB. Then it starts URSim and opens its pendant in your browser. Leave the terminal open. It says what it is doing, and it waits for you in the next step.</p>
+    <p>The first time, it downloads URSim from Docker Hub, about 3 GB, and the Robotiq gripper's pendant software from Robotiq, 28 MB. Then it starts URSim and opens its pendant in your browser. Leave the terminal open. It says what it is doing, and it waits for you in the next step.</p>
   </section>
 
   <section class="step" id="s-confirm" data-title="Confirm the safety configuration">
@@ -119,7 +121,7 @@
       <img src="assets/img/ursim-confirm-safety.png" alt="URSim's pendant showing the window Confirmation of applied Safety Configuration, with a table of limits such as tool speed 1.5 m/s and tool force 150 N, and a Confirm Safety Configuration button at the bottom.">
       <figcaption>The confirmation window. These are URSim's factory limits, not the lab's.</figcaption>
     </figure>
-    <p>The terminal sees the confirmation and carries on by itself. It sets the tool centre point to the gripper's fingertips, powers the arm on, releases the brakes, and moves the tool to the middle of the box. The kit never confirms the safety settings for you. URSim keeps your confirmation, so this step happens only once.</p>
+    <p>The terminal sees the confirmation and carries on by itself. It sets the tool centre point to the gripper's fingertips and the payload to the gripper's weight, powers the arm on, releases the brakes, and moves the tool to the middle of the box. The kit never confirms the safety settings for you, and it never changes them. URSim keeps your confirmation, so this step happens only once.</p>
   </section>
 
   <section class="step" id="s-app" data-title="Open the app">
@@ -188,6 +190,100 @@
   </section>
 </div>
 
+<div class="part" id="part-pendant">
+  <p class="eyebrow">Part 3</p>
+  <h2>A pendant program with the gripper</h2>
+  <p class="intro">A program made on the pendant runs by itself, with no laptop and no app. URSim's pendant makes the same program files as the pendant on the arm.</p>
+  <p><strong>Quit UR Robot Bridge first.</strong> The app and a pendant program both drive the arm, and only one can at a time.</p>
+
+  <section class="step" id="s-activate" data-title="Activate the gripper">
+    <div class="step-head"><span class="num"></span><h3>Activate the gripper</h3></div>
+    <p>On the pendant, open the <span class="ui">Installation</span> tab, then <span class="ui">URCaps</span>, then <span class="ui">Gripper</span>. One gripper is listed, marked <strong>Not activated</strong>. Press <span class="ui">Activate</span> and wait for it to say <strong>Activated</strong>.</p>
+    <figure class="framed">
+      <img src="assets/img/ursim-gripper-activate.png" alt="URSim's pendant on the Installation tab, URCaps, Gripper. One gripper is listed as Not activated, with the buttons Activate, E-Open and E-Close beside it.">
+      <figcaption>The gripper's screen in the installation, before it is activated.</figcaption>
+    </figure>
+    <p>Do this each time URSim starts. A program that runs first stops with the message <strong>Gripper1 is not activated</strong>. A program can also activate the gripper itself, with a <span class="ui">Gripper Activate</span> step at its top.</p>
+  </section>
+
+  <section class="step" id="s-program" data-title="Make the program">
+    <div class="step-head"><span class="num"></span><h3>Make the program</h3></div>
+    <ol>
+      <li>Open the <span class="ui">Program</span> tab. Under <span class="ui">Basic</span>, press <span class="ui">Move</span>. It adds a <strong>MoveJ</strong> with one waypoint.</li>
+      <li>Select the waypoint and press <span class="ui">Set Waypoint</span>. Move the arm to where you want it, and press <span class="ui">OK</span>.</li>
+      <li>Under <span class="ui">URCaps</span>, press <span class="ui">Gripper</span>. It adds a gripper step. Press <span class="ui">Edit action</span>, press <span class="ui">Close</span>, and press <span class="ui">Save action</span>.</li>
+      <li>Add a second gripper step, and set it to <span class="ui">Open</span>.</li>
+    </ol>
+    <figure class="framed">
+      <img src="assets/img/ursim-gripper-program.png" alt="URSim's pendant on the Program tab. The program is a MoveJ with one waypoint, then Gripper Close and Gripper Open. The Gripper step shows position, speed and force, with the buttons Go to position and Edit action.">
+      <figcaption>A move, then the gripper closes and opens.</figcaption>
+    </figure>
+  </section>
+
+  <section class="step" id="s-save-run" data-title="Save it and run it">
+    <div class="step-head"><span class="num"></span><h3>Save it and run it</h3></div>
+    <ol>
+      <li>Press <span class="ui">Save...</span> at the top, then <span class="ui">Save Program As...</span>, and give it a name with no spaces, such as <code>pick</code>.</li>
+      <li>Press the play button at the bottom, then <span class="ui">Play from beginning</span>.</li>
+    </ol>
+    <p>If the arm is not at the first waypoint, the pendant shows <strong>Move Robot into Position</strong>. Hold down <span class="ui">Move robot to</span> until the arm is there, and the program starts. The bottom left of the pendant says <strong>Running</strong> while it plays, and the program repeats until you press stop.</p>
+  </section>
+
+  <h3 id="sim-gripper">What the simulated gripper does</h3>
+  <p>The kit's stand-in answers the pendant as a Robotiq gripper would, so gripper steps can be added, saved and run. It is not a model of the gripper.</p>
+  <ul>
+    <li><strong>It activates, opens, closes and goes to a position,</strong> and takes longer at a lower speed, as fingers would.</li>
+    <li><strong>It never holds anything.</strong> It always reaches the position it was sent to and reports that nothing was picked up. A <span class="ui">Grip Check</span> step always takes its "not detected" branch.</li>
+    <li><strong>No fingers move on screen.</strong> URSim's picture shows the arm with nothing on its wrist. A gripper step's <span class="ui">Edit action</span> window shows the position as a percentage instead.</li>
+    <li><strong>The force setting does nothing,</strong> and it has no faults to report.</li>
+    <li><strong>The app's Gripper card stays off in URSim.</strong> The stand-in is for pendant programs. Gripper messages are tested on the fake robot and the arm.</li>
+  </ul>
+</div>
+
+<div class="part" id="part-usb">
+  <p class="eyebrow">Part 4</p>
+  <h2>Take a pendant program to the arm</h2>
+  <p class="intro">A program made in URSim is a file, and it goes to the arm on a USB drive. It arrives as a draft. URSim has no table, no people, and none of the lab's settings.</p>
+  <div class="callout warn">
+    <strong>The first run on the arm is supervised.</strong>
+    <p>Your instructor and the technicians decide how a program is first run on the arm, and with which limits. This page only gets the file there and lists what to compare.</p>
+  </div>
+
+  <section class="step" id="s-files" data-title="Find the files">
+    <div class="step-head"><span class="num"></span><h3>Find the files</h3></div>
+    <p>URSim's pendant saves into <code>Documents/ur-robot-bridge/ursim/programs</code> on your computer. A program named <code>pick</code> is three files, beside the installation:</p>
+    <div class="table-wrap"><table>
+      <tr><th>File</th><th>What it is</th></tr>
+      <tr><td><code>pick.urp</code></td><td>The program. This is the file the pendant opens.</td></tr>
+      <tr><td><code>pick.txt</code></td><td>The program as a list of its steps, to read or print</td></tr>
+      <tr><td><code>pick.script</code></td><td>The program as URScript. The pendant writes it and does not need it back.</td></tr>
+      <tr><td><code>default.installation</code></td><td>URSim's installation: its TCP, payload, gripper settings and safety settings</td></tr>
+    </table></div>
+  </section>
+
+  <section class="step" id="s-usb" data-title="Copy the program to a USB drive">
+    <div class="step-head"><span class="num"></span><h3>Copy the program to a USB drive</h3></div>
+    <p>Use a drive formatted as FAT32. Disk Utility on a Mac calls it <strong>MS-DOS (FAT)</strong>. Copy <code>pick.urp</code> onto it, and <code>pick.txt</code> if you want the list to read.</p>
+    <p><strong>Leave <code>default.installation</code> behind.</strong> It holds URSim's factory safety settings and the kit's TCP and payload. The arm has its own installation, set up for the lab.</p>
+    <p>On the arm's pendant, press <span class="ui">Open...</span>, then <span class="ui">Program</span>, and find the drive in the file list.</p>
+  </section>
+
+  <section class="step" id="s-recheck" data-title="Compare it with the arm">
+    <div class="step-head"><span class="num"></span><h3>Compare it with the arm</h3></div>
+    <p>A program remembers the name of the installation it was saved with, but not what was in it. Opened with no installation of that name beside it, it runs with whatever installation the pendant has loaded. So the same program can move differently on the arm. Before it runs, compare:</p>
+    <div class="table-wrap"><table>
+      <tr><th>What</th><th>Where on the pendant</th><th>Why</th></tr>
+      <tr><td>The installation</td><td>The top of the screen, under the program's name</td><td>It should still be the arm's own. Its safety settings are the lab's. URSim's were the factory ones, which allow more speed and force.</td></tr>
+      <tr><td>The TCP</td><td><span class="ui">Installation</span>, <span class="ui">General</span>, <span class="ui">TCP</span></td><td>The kit sets Z to 194 mm and the rest to 0. A waypoint stores where the TCP was. If the arm's TCP is different, the arm puts its own TCP at that point, and the gripper ends up somewhere else.</td></tr>
+      <tr><td>The payload</td><td><span class="ui">Installation</span>, <span class="ui">General</span>, <span class="ui">Payload</span></td><td>The kit sets the gripper alone: 1.013 kg, with its centre 75.5 mm from the flange. What the gripper holds adds to it. URSim does not feel weight, so a wrong payload shows only on the arm.</td></tr>
+      <tr><td>The gripper</td><td><span class="ui">Installation</span>, <span class="ui">URCaps</span>, <span class="ui">Gripper</span></td><td>The real gripper has to be found and activated too. It also stops on what it grips, which the stand-in never did.</td></tr>
+      <tr><td>Every waypoint</td><td>The <span class="ui">Program</span> tab</td><td>Each was set in an empty world. Expect to set them again on the arm, with the table, the objects and your end effector in place.</td></tr>
+      <tr><td>Speeds</td><td>Each move in the program</td><td>They were only ever tried under URSim's factory limits.</td></tr>
+    </table></div>
+    <p>The gripper's weight and centre come from Robotiq's instruction manual for the 2F-85 and 2F-140 on Universal Robots, revision 2026/03/17, section 5.2.3. The numbers on the arm's pendant are the ones that count there.</p>
+  </section>
+</div>
+
 <div class="part" id="part-ref">
   <p class="eyebrow">Reference</p>
   <h2>Reference</h2>
@@ -197,7 +293,7 @@
     <tr><th>macOS</th><th>Windows</th><th>What it does</th></tr>
     <tr><td><code>bash ursim.sh up</code></td><td><code>.\ursim up</code></td><td>Start URSim, set it up, and point the app at it</td></tr>
     <tr><td><code>bash ursim.sh down</code></td><td><code>.\ursim down</code></td><td>Stop URSim, and put the app back on the fake robot</td></tr>
-    <tr><td><code>bash ursim.sh status</code></td><td><code>.\ursim status</code></td><td>Is URSim running, and which robot will the app drive?</td></tr>
+    <tr><td><code>bash ursim.sh status</code></td><td><code>.\ursim status</code></td><td>Is URSim running, is the gripper there, and which robot will the app drive?</td></tr>
     <tr><td><code>bash ursim.sh home</code></td><td><code>.\ursim home</code></td><td>Move the tool to the middle of the box. Quit the app first.</td></tr>
     <tr><td><code>bash ursim.sh unstop</code></td><td><code>.\ursim unstop</code></td><td>Clear a protective stop</td></tr>
     <tr><td><code>bash ursim.sh logs</code></td><td><code>.\ursim logs</code></td><td>URSim's own log, when it will not start</td></tr>
@@ -205,15 +301,18 @@
 
   <h3 id="what-it-does">What the kit changes</h3>
   <ul>
-    <li><strong>A folder for URSim's settings,</strong> <code>Documents/ur-robot-bridge/ursim</code>. It keeps your safety confirmation and the TCP between runs. Delete it to start from scratch.</li>
+    <li><strong>A folder for URSim's files,</strong> <code>Documents/ur-robot-bridge/ursim</code>. It keeps your safety confirmation, your pendant programs and the gripper's pendant software between runs. Delete it to start from scratch.</li>
     <li><strong>The TCP in URSim,</strong> set to the centre of the gripper's fingertips, 19.4 cm from the tool flange. The bridge refuses to drive when the pendant's TCP and its own differ.</li>
+    <li><strong>The payload in URSim,</strong> set to the gripper's own 1.013 kg, with its centre 7.55 cm from the tool flange. The kit sets it only while the payload is still empty, so a payload you set on the pendant stays.</li>
+    <li><strong>The tool connector in URSim,</strong> handed to Robotiq's software, as it is on an arm with this gripper. That is where the stand-in gripper answers.</li>
+    <li><strong>No safety setting.</strong> They stay as URSim came.</li>
     <li><strong>The app's settings,</strong> an <code>arm.toml</code> that points the app at URSim, only while URSim runs. If the app already has an <code>arm.toml</code> from someone else, for example on a lab laptop, the kit leaves it alone and says so.</li>
   </ul>
   <p>URSim's ports are open to your own computer only. Nothing on the network can reach it.</p>
 
   <h3 id="limits">What URSim does not simulate</h3>
   <ul>
-    <li><strong>The gripper.</strong> The URSim settings turn it off, so the app's Gripper card is missing. Gripper messages are tested on the fake robot and the arm.</li>
+    <li><strong>A real gripper.</strong> The kit's stand-in lets pendant programs with gripper steps run, but it never holds anything and shows no fingers. <a href="#sim-gripper">What it does</a> is listed above. The URSim settings turn the app's Gripper card off, so gripper messages are tested on the fake robot and the arm.</li>
     <li><strong>Force and contact.</strong> URSim does not feel anything, so a simulated arm passes through the table. Your box and your eyes are the check.</li>
     <li><strong>The lab's safety settings.</strong> URSim uses Universal Robots' factory limits, which allow more speed and force than the lab's arms.</li>
   </ul>
@@ -230,13 +329,19 @@
     <dd>Run <code>down</code> and <code>up</code> again. The kit sets the TCP each time it starts.</dd>
     <dt>The app shows an error that it cannot connect.</dt>
     <dd>URSim is not running, but the app is still set to drive it. Start URSim, or run <code>down</code> to go back to the fake robot.</dd>
+    <dt>It says the gripper's download did not finish, or was not used.</dt>
+    <dd>URSim still starts, without the gripper. The terminal lists how to get the file from Robotiq's support page yourself and where to put it. Then run <code>down</code> and <code>up</code>.</dd>
+    <dt>A program stops with "Gripper1 is not activated".</dt>
+    <dd>Press <span class="ui">Stop Program</span>, <a href="#s-activate">activate the gripper</a>, and play it again.</dd>
+    <dt>The pendant lists no gripper, or a gripper step cannot be saved.</dt>
+    <dd>Run <code>status</code>. If the gripper line says no gripper answers, run <code>down</code> and <code>up</code>.</dd>
     <dt>A port is already in use.</dt>
     <dd>Another URSim may be running, perhaps started another way. Run <code>down</code>, or stop it in Docker Desktop's Containers list.</dd>
   </dl>
 
   <h3 id="remove">Removing it</h3>
   <p>Run <code>down</code>. In Docker Desktop, open <span class="ui">Images</span> and delete <code>universalrobots/ursim_e-series</code> to free the 3 GB. Delete <code>Documents/ur-robot-bridge/ursim</code>.</p>
-  <p>URSim is Universal Robots' software, downloaded from Docker Hub under their terms.</p>
+  <p>URSim is Universal Robots' software, downloaded from Docker Hub under their terms. The gripper's pendant software is Robotiq's, downloaded from Robotiq under their licence. The kit does not contain it, and the licence does not let you pass the file on.</p>
 </div>
 </main>
 </div>

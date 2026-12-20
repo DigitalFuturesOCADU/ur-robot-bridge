@@ -40,6 +40,9 @@ Take a photo of each item.
 - Install the Robotiq Grippers URCap (UCG-3.48.0 or later for PolyScope 5.25.1+), then set Installation > General > Tool I/O > Controlled by to `Robotiq_Grippers`. That switches the tool connector to the communication interface at 24 V.
 - The URCap listens on port 63352 for gripper commands.
 - URSim loads the same URCap from `ursim/urcaps/`, but it cannot simulate the gripper itself. Gripper messages are tested against a fake and need a hardware check.
+- The students' URSim kit downloads the URCap from Robotiq and runs a stand-in gripper, so pendant programs with gripper steps load and run in simulation. The stand-in never holds anything. It is for pendant programs, not for the bridge's gripper messages.
+- The kit sets URSim's payload to the gripper alone, 1.013 kg with its centre 75.5 mm from the flange (Robotiq's manual for Universal Robots, revision 2026/03/17, section 5.2.3). **To do (maintainer).** Record the payload set on the lab's arms, and how students add the weight of what the gripper holds.
+- Robotiq's manual gives the 2F-140's TCP as 244 mm from the flange. The config uses 194 mm, measured from CAD. **To do (maintainer).** Confirm which the lab's arms use.
 
 ## 6. Before any supervised run
 

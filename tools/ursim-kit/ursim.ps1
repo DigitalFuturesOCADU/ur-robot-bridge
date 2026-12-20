@@ -10,6 +10,9 @@
 #
 # URSim's files are kept in Documents\ur-robot-bridge\ursim, so the safety
 # confirmation is done once. Every port is open to this computer only.
+#
+# The Robotiq gripper's URCap is Robotiq's software, and their licence does not
+# let anyone else hand it out. So the kit downloads it from Robotiq, once.
 
 param([string]$Command = "")
 
@@ -22,6 +25,9 @@ $Name = "ursim"
 $Model = "UR10"
 $Ports = @("6080", "29999", "30001-30004")
 $Pendant = "http://localhost:6080/vnc.html?autoconnect=true&resize=scale"
+$UrcapZip = "UCG-3.48.0.zip"
+$UrcapUrl = "https://blog.robotiq.com/hubfs/support-files/$UrcapZip"
+$UrcapSha256 = "7afaabb20728c0cf63d3f906da4e19e9d149e46aa89b7a5118e09a5c21cb836c"
 
 $Kit = $PSScriptRoot
 if ($env:URSIM_DATA) { $Data = $env:URSIM_DATA }
@@ -62,7 +68,83 @@ function Helper {
 function Copy-Kit {
   $dest = Join-Path $Data "kit"
   New-Item -ItemType Directory -Force -Path $dest | Out-Null
-  Copy-Item (Join-Path $Kit "ursim_helper.py"), (Join-Path $Kit "arm.toml") $dest -Force
+  Copy-Item (Join-Path $Kit "ursim_helper.py"), (Join-Path $Kit "ursim_gripper.py"), (Join-Path $Kit "arm.toml") $dest -Force
+}
+
+function First-File([string]$Pattern) {
+  # The first file in the urcaps folder matching a pattern, or nothing.
+  return Get-ChildItem -Path (Join-Path $Data "urcaps") -Filter $Pattern -File -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+}
+
+function No-Urcap([string]$Text) {
+  Write-Host $Text
+  Write-Host "URSim will start without the gripper. To add it by hand:"
+  Write-Host "  1. Go to robotiq.com/support, choose the 2F-85 and 2F-140 gripper, then Universal Robots,"
+  Write-Host "     and download the gripper software, $UrcapZip."
+  Write-Host "  2. Put the zip, as it is, in $(Join-Path $Data 'urcaps')"
+  Write-Host "  3. Run: .\ursim down, then .\ursim up"
+}
+
+function Get-Urcap {
+  # Robotiq's gripper URCap, as the .jar URSim loads.
+  $dir = Join-Path $Data "urcaps"
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  if (First-File "*.jar") { return }
+  $urcap = First-File "*.urcap"
+  if (-not $urcap) {
+    $zip = First-File "UCG-*.zip"
+    $downloaded = $false
+    if (-not $zip) {
+      Write-Host "Downloading the Robotiq gripper's URCap from Robotiq. It is 28 MB and happens once."
+      Write-Host "It is Robotiq's software, under Robotiq's licence."
+      $target = Join-Path $dir $UrcapZip
+      $part = "$target.part"
+      try {
+        $ProgressPreference = "SilentlyContinue"  # the progress bar makes Windows PowerShell 5.1 very slow
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -UseBasicParsing -Uri $UrcapUrl -OutFile $part
+      } catch {
+        Remove-Item $part -ErrorAction SilentlyContinue
+        No-Urcap "The download did not finish."
+        return
+      }
+      if ((Get-FileHash -Algorithm SHA256 $part).Hash.ToLower() -ne $UrcapSha256) {
+        Remove-Item $part
+        No-Urcap "Robotiq's file is not the one this kit was tested with, so it was not used."
+        return
+      }
+      Move-Item $part $target -Force
+      $zip = Get-Item $target
+      $downloaded = $true
+    }
+    try {
+      $unzipped = Join-Path $dir "unzipped"
+      Expand-Archive -Path $zip.FullName -DestinationPath $unzipped -Force
+      Get-ChildItem -Path $unzipped -Filter "*.urcap" -File -Recurse | Copy-Item -Destination $dir -Force
+      Remove-Item $unzipped -Recurse -Force
+    } catch {
+      No-Urcap "Could not open $($zip.FullName)."
+      return
+    }
+    $urcap = First-File "*.urcap"
+    if (-not $urcap) {
+      No-Urcap "There is no URCap in $($zip.FullName)."
+      return
+    }
+    if ($downloaded) { Remove-Item $zip.FullName }
+    # URSim loads .jar files.
+    Move-Item $urcap.FullName (Join-Path $dir ($urcap.BaseName + ".jar")) -Force
+  } else {
+    Copy-Item $urcap.FullName (Join-Path $dir ($urcap.BaseName + ".jar")) -Force
+  }
+  Write-Host "The gripper's URCap is ready: $($urcap.Name)"
+}
+
+function Start-Gripper {
+  # The stand-in gripper, when the URCap is there to talk to it.
+  if (-not (First-File "*.jar")) { return }
+  docker exec -d $Name python3 /kit/ursim_gripper.py | Out-Null
 }
 
 function Seed {
@@ -80,7 +162,8 @@ function Seed {
 function Start-URSim {
   $a = @("run", "-d", "--name", $Name, "--platform", "linux/amd64", "-e", "ROBOT_MODEL=$Model",
          "-v", "$(Join-Path $Data 'programs'):/ursim/programs.$Model",
-         "-v", "$(Join-Path $Data 'kit'):/kit:ro")
+         "-v", "$(Join-Path $Data 'kit'):/kit:ro",
+         "-v", "$(Join-Path $Data 'urcaps'):/urcaps:ro")
   foreach ($p in $Ports) { $a += @("-p", "127.0.0.1:${p}:${p}") }
   docker @a $Image | Out-Null
   if ($LASTEXITCODE -ne 0) { Fail "URSim did not start. Another program may be using its ports. Try: .\ursim down" }
@@ -124,9 +207,11 @@ function Up {
       if ($LASTEXITCODE -ne 0) { Fail "The download did not finish. Check the internet connection and run this again." }
     }
     Seed
+    Get-Urcap
     Start-URSim
     Write-Host "Starting URSim. This takes a minute or two, longer the first time."
   }
+  Start-Gripper
   for ($i = 0; $i -lt 120; $i++) {
     try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 "http://localhost:6080/vnc.html" | Out-Null; break }
     catch { Start-Sleep -Seconds 2 }

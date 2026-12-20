@@ -76,3 +76,13 @@ An instructor copies the arm's config there on each lab laptop. Without it, the 
 
 - Open the DMG on another Mac and check Gatekeeper opens the app without a warning.
 - On a lab laptop with an arm config, check macOS asks for local network access the first time, and that the bridge connects. This is the hardware step, done by a person.
+
+## Publishing
+
+1. Set the version in `src/ur_robot_bridge/__init__.py` and `pyproject.toml`, run `uv lock`, commit and push.
+2. Build the release from that commit.
+3. Publish the DMG and its `.sha256` as a GitHub release tagged `v<version>`. The website's Install page links to the latest release, which skips drafts and pre-releases.
+
+```bash
+gh release create v<version> dist/macos/ur-robot-bridge-<version>-macos-arm64.dmg dist/macos/ur-robot-bridge-<version>-macos-arm64.dmg.sha256 --target <commit>
+```

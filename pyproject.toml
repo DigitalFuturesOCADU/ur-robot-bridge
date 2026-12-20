@@ -1,6 +1,6 @@
 [project]
 name = "ur-robot-bridge"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Drive a Universal Robots e-Series arm from creative coding tools over OSC and WebSocket."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"

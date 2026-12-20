@@ -68,7 +68,7 @@ The tool angle is in degrees, starting from fingers pointing straight down. **ya
 - **WebSocket** at `ws://localhost:8765/ws`. Each message is JSON text, `{"address": "/move", "args": [10, -65, 40]}`. Replies come back the same way.
 - **OSC** over UDP to port 9000 on `127.0.0.1`. The bridge sends `/state`, `/status` and the rest back to port 9001. Send numbers as floats.
 
-Both only work on this laptop. The bridge does not listen to other computers or phones.
+Both only work on this laptop. The bridge does not listen to other computers or phones. An Arduino or ESP32 board reaches it through a program on this laptop, which reads the board over USB or Bluetooth and sends the messages. The program must stop sending when the board goes quiet, so the arm pauses.
 
 ## When something goes wrong
 

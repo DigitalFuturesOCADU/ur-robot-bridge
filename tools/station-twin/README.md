@@ -38,7 +38,7 @@ The fingers in the file always stay parallel. The real ones can also wrap round 
 3. **The travel.** Measure how far the fingertips move out between open and closed. Expect 23 to 24 mm.
 4. **The delay** between the real fingers and the ones on screen.
 
-URSim has no gripper, so none of this can be checked there.
+The URSim kit's stand-in gripper follows Robotiq's published numbers, not a real gripper, so none of this can be checked there.
 
 ## Rebuilding
 

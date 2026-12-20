@@ -4,7 +4,7 @@ Draft 0.1, November 2026. Everything here is a proposal to edit. Items marked **
 
 ## 1. Context
 
-Two UR10e arms, 15 students, one semester. Students work in p5.js, three.js, TouchDesigner, Unity, Blender, and on ESP32 boards. The course focuses on inventing new kinds of human-robot interaction, so students should spend their time on sensing, mapping, and behaviour, not on robot plumbing.
+Two UR10e arms, 15 students, one semester. Students work in p5.js, three.js, TouchDesigner, Unity, Blender, and on Arduino and ESP32 boards. The course focuses on inventing new kinds of human-robot interaction, so students should spend their time on sensing, mapping, and behaviour, not on robot plumbing.
 
 Lab setup the bridge is designed around:
 
@@ -189,7 +189,7 @@ The student version is the website's Messages page, [site/messages.html](site/me
 
 Each bridge drives one arm, so addresses carry no arm name.
 
-Default ports, to confirm: OSC in 9000, OSC out 9001, HTTP and WebSocket 8765. All servers bind to localhost. Senders on other devices, such as an ESP32 or a phone, need a later opt-in `bind` setting that the window shows clearly.
+Default ports, to confirm: OSC in 9000, OSC out 9001, HTTP and WebSocket 8765. All servers bind to localhost. A board reaches the bridge through a program on the laptop, over USB or Bluetooth, as `examples/arduino` does. Senders on the network, such as an ESP32 on Wi-Fi or a phone, need a later opt-in `bind` setting that the window shows clearly.
 
 - The WebSocket is at `ws://localhost:8765/ws`. `http://localhost:8765/status` returns a JSON snapshot of the bridge.
 - `/state` goes out 30 times a second, to OSC out and to every WebSocket client. `/status` goes out when something changes. Repeated rejections and clamping are reported at most once a second.
@@ -313,7 +313,8 @@ allowed_origins = []      # extra web pages allowed to open a WebSocket
 - Windows signing with Azure Artifact Signing on the Windows machine, as in PrimusV3.
 - Credentials stay in the keychain or environment variables on the build machines. Never in the repo.
 - A launch smoke test on every built app before publishing, on the signed app for a release. It opens the app through LaunchServices on macOS, once with `--no-window` and once with the window, always with `--fake` and the bundled example config. Each time it checks `/status` reports the fake robot and the window's page is served, then asks the app to quit.
-- Also installable with `pip install ur-robot-bridge` for people who want to run it from Python.
+- Releases are on GitHub, tagged `v<version>`, with the DMG and its `.sha256`. The Windows build waits for a Windows machine, early 2027.
+- Planned: `pip install ur-robot-bridge` for people who want to run it from Python. Not published yet.
 
 ## 9. Milestones
 
@@ -324,7 +325,7 @@ allowed_origins = []      # extra web pages allowed to open a WebSocket
 5. **Clips.** Record against URSim joint data, playback with start-pose move.
 6. **Builds.** Signed macOS and Windows builds with smoke test.
 7. **Hardware.** Supervised tests on a UR10e. Servo tuning, Local mode behaviour, touch thresholds.
-8. **Examples.** Senders and a starter template for p5.js, Processing, TouchDesigner, Unity, Blender, Python and three.js, each template with an `AGENTS.md` for coding agents. Phone tilt and ESP32 wait for the opt-in network setting and a test on the lab network.
+8. **Examples.** Senders and a starter template for p5.js, Processing, TouchDesigner, Unity, Blender, Python and three.js, each template with an `AGENTS.md` for coding agents. Arduino examples over USB and Bluetooth go through a program on the laptop. Phone tilt and ESP32 on Wi-Fi wait for the opt-in network setting and a test on the lab network.
 
 ## 10. Open questions
 

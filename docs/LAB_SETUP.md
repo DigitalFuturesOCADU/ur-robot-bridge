@@ -53,7 +53,7 @@ Take a photo of each item.
 
 ## 7. The bridge on each arm's laptop
 
-- Install UR Robot Bridge from the DMG. It is signed and notarized, so it opens without a warning.
+- Install UR Robot Bridge from the DMG on the [releases page](https://github.com/DigitalFuturesOCADU/ur-robot-bridge/releases/latest). It is signed and notarized, so it opens without a warning.
 - Copy the arm's config to `~/Library/Application Support/ur-robot-bridge/arm.toml` (on Windows, `%APPDATA%\ur-robot-bridge\arm.toml`). Start from `config/arm-a.example.toml`, set `name`, `host` to the arm's IP, `target = "robot"`, and the box and TCP measured for that arm. Students do not edit it.
 - Open the app. The window shows the arm's name, not "Fake robot". The first time, macOS asks whether the app may use the local network. Allow it, or it cannot reach the arm. If it was refused, turn it on in System Settings, Privacy and Security, Local Network.
 - The app writes `bridge.log` in the same folder. Look there when it will not start.

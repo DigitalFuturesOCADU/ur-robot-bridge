@@ -49,6 +49,8 @@
     <tr><td>Blender</td><td><a href="#blender">play animation</a></td><td>An animated object's path, checked, then played</td><td>OSC</td></tr>
     <tr><td>Python</td><td><a href="#python">send points, figure eight</a></td><td>Points one at a time, and a streamed figure eight</td><td>OSC</td></tr>
     <tr><td>three.js</td><td><a href="#threejs">drag target</a></td><td>Drag a target in 3D</td><td>WebSocket</td></tr>
+    <tr><td>Arduino</td><td><a href="#arduino">knob to robot</a></td><td>A knob and a button move the tool, through p5.js, three.js or TouchDesigner</td><td>USB or Bluetooth</td></tr>
+    <tr><td>Arduino</td><td><a href="#arduino">robot to light</a></td><td>The higher the tool, the brighter an LED</td><td>USB</td></tr>
   </table></div>
   <p>New to this? Start with the p5.js examples in order. They go from one point, to a slow series of points, to a live stream, which are the three ways a program moves the arm.</p>
 </section>
@@ -62,7 +64,7 @@
   <p>Press Start, and it sends a new <code>/move</code> every two seconds, on a ring in the middle of the box. Any program that makes points over time, from a timer, a dataset or a slow sensor, can work this way. Change <code>EVERY_MS</code>, <code>SPEED</code>, <code>POINTS</code> and <code>RADIUS</code> at the top, or replace <code>pointAt()</code>.</p>
   <p>A new <code>/move</code> replaces the one under way. To be sure each point is reached, send the next one when <code>/status</code> says <code>Arrived</code>.</p>
   <h3 id="follow-mouse">Follow mouse</h3>
-  <p>Move the mouse over the canvas and the tool follows. Move it off the canvas and the targets stop, so the arm pauses. Space or Stop stops it, R or Resume clears that stop. Set <code>BOX_MIN</code> and <code>BOX_MAX</code> at the top to the box in your bridge window.</p>
+  <p>Move the mouse over the canvas and the tool follows. Move it off the canvas and the targets stop, so the arm pauses. Space or Stop stops it, R or Resume clears that stop. The canvas maps to the box the bridge sends when the sketch connects.</p>
 </section>
 
 <section>
@@ -132,10 +134,41 @@
 </section>
 
 <section>
-  <h2 id="what-they-share">What they all do</h2>
+  <h2 id="arduino">Arduino</h2>
+  <p><a href="downloads/examples-arduino.zip">Download the Arduino examples</a>. The Arduino talks to a page or a project on the laptop, over USB or Bluetooth, and that talks to the bridge. The bridge does not read a board by itself. The sketches are for an Arduino UNO R4 WiFi, and for the Adafruit ESP32 Feather V2 after changing the pin at the top.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Arduino sketch</th><th>Goes with</th><th>What it does</th></tr>
+    <tr><td><code>knob_usb</code></td><td><code>p5js/knob-to-robot-usb</code></td><td>Hold a button and turn a knob, and the tool slides from side to side. Start here.</td></tr>
+    <tr><td><code>knob_usb</code></td><td><code>threejs/knob-to-robot-usb</code></td><td>The same knob moves the tool around a circle, in a 3D view</td></tr>
+    <tr><td><code>knob_usb</code></td><td><code>touchdesigner/knob-to-robot-usb</code></td><td>The p5.js example, as a <code>.tox</code></td></tr>
+    <tr><td><code>knob_bluetooth</code></td><td><code>p5js/knob-to-robot-bluetooth</code></td><td>The p5.js example, with no cable</td></tr>
+    <tr><td><code>light_usb</code></td><td><code>p5js/robot-to-light-usb</code></td><td>The other way around: the higher the tool is, the brighter an LED</td></tr>
+  </table></div>
+  <h3 id="arduino-wiring">Wiring</h3>
+  <div class="table-wrap"><table>
+    <tr><th>Part</th><th>UNO R4 WiFi</th><th>ESP32 Feather V2</th></tr>
+    <tr><td>Knob, outer legs</td><td>GND and 5V</td><td>GND and 3V, never the USB pin</td></tr>
+    <tr><td>Knob, middle leg</td><td>A0</td><td>A0</td></tr>
+    <tr><td>Button</td><td>2 and GND</td><td>27 and GND</td></tr>
+    <tr><td>LED</td><td>9, then a 220 ohm resistor to GND</td><td>33, then a 220 ohm resistor to GND</td></tr>
+  </table></div>
+  <h3 id="arduino-run">Run the first one</h3>
+  <ol>
+    <li>Open <code>arduino/knob_usb</code> in the <a href="https://www.arduino.cc/en/software">Arduino IDE</a>, choose your board and port, and upload it. Then close the Serial Monitor. Only one program can use the port at a time.</li>
+    <li>Open <code>p5js/knob-to-robot-usb/index.html</code> in Chrome or Edge. Other browsers cannot use USB or Bluetooth.</li>
+    <li>Press <span class="ui">Connect Arduino</span> and pick the board.</li>
+    <li>Hold the button and turn the knob.</li>
+  </ol>
+  <p>Let go of the button and the page stops sending, so the arm pauses. The same happens if the cable comes out. The button is a convenience, not a safety device. Keep the page in front while you use it, since a browser slows down a hidden tab.</p>
+  <p>To use another sensor, keep sending the same line, such as <code>512,1</code>: the reading, then 1 while the button is held. The README covers Bluetooth, the other examples, and how to change each one.</p>
+</section>
+
+<section>
+  <h2 id="what-they-share">What they share</h2>
+  <p>Every example that moves the arm follows the same rules:</p>
   <ul>
     <li><strong>Map into the box the bridge reports</strong>, not a range made up in the sketch.</li>
-    <li><strong>Stream at a steady rate</strong>, 30 a second, in small steps.</li>
+    <li><strong>Stream at a steady rate</strong>, 20 to 60 a second, in small steps.</li>
     <li><strong>Show what the arm does</strong>, from <code>/state</code> and <code>/status</code>.</li>
     <li><strong>Have a Stop</strong> that sends <code>/stop</code>, and never send <code>/resume</code> by themselves.</li>
     <li><strong>Check the screen matches the room.</strong> Each says which way is +x and +y. Check it before using it on an arm.</li>

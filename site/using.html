@@ -99,7 +99,7 @@
     <li><code>Arrived at [10.0, -65.0, 40.0] cm</code> when it gets there. The arm holds still until the next message.</li>
     <li><code>Cannot move: ...</code> with the reason when it will not go, for example when the point is out of the arm's reach at that angle.</li>
   </ul>
-  <p>A new <code>/move</code> while one is under way replaces it. To visit points in order, send the next one after <code>Arrived</code> comes back. The <a href="examples.html#p5js">slow generator</a> example does this with a new point every two seconds.</p>
+  <p>A new <code>/move</code> while one is under way replaces it. To visit points in order, send the next one after <code>Arrived</code> comes back. The Python <a href="examples.html#python">send points</a> example does this. The p5.js <a href="examples.html#slow-generator">slow generator</a> sends a new point every two seconds without waiting.</p>
 </section>
 
 <section>
@@ -149,7 +149,7 @@ if (msg.args[0].startsWith("At pose")) goNext();</pre></div>
 
 <section>
   <h2 id="gripper">The gripper</h2>
-  <p>With a Robotiq gripper on the arm, <code>/gripper 0.4</code> closes the fingers to 40%. <code>/gripper/open</code> and <code>/gripper/close</code> go all the way. Each takes an optional speed and force from 0 to 1. The bridge sends <code>/gripper/state</code> back, with whether it is holding something. The fake robot has a fake gripper. URSim has none.</p>
+  <p>With a Robotiq gripper on the arm, <code>/gripper 0.4</code> closes the fingers to 40%. <code>/gripper/open</code> and <code>/gripper/close</code> go all the way. Each takes an optional speed and force from 0 to 1. The bridge sends <code>/gripper/state</code> back, with whether it is holding something. The fake robot has a fake gripper. In URSim these messages get an error back: the kit's <a href="simulator.html#sim-gripper">stand-in gripper</a> is only for programs made on the pendant.</p>
   <p>The tool point is at the centre of the fingertips with the gripper open, and it stays there. As the fingers close they also move out, so the centre of closed fingertips is about 2.4 cm past the tool point.</p>
   <p>The station file for Blender can <a href="animaquina.html#s-gripper-live">show the gripper live</a>. So far that has only been tested with the fake gripper.</p>
 </section>

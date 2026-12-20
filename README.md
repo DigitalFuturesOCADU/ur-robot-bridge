@@ -1,10 +1,10 @@
 # ur-robot-bridge
 
-A desktop app that lets creative coding tools drive a Universal Robots e-Series arm. Sketches in p5.js, three.js, TouchDesigner, Unity, Max, or an ESP32 send simple OSC or WebSocket messages. The bridge turns them into smooth, bounded motion on the arm, and sends robot state and touch events back.
+A desktop app that lets creative coding tools drive a Universal Robots e-Series arm. Programs in p5.js, Processing, TouchDesigner, Unity, Blender, Python or three.js send simple OSC or WebSocket messages. An Arduino joins in through one of them. The bridge turns them into smooth, bounded motion on the arm, and sends robot state and touch events back.
 
 It is being built for the Human-Robot Collaboration course in the Digital Futures program at OCAD University, and is meant to be useful beyond it.
 
-> **Status:** early development. Milestones 1 to 5 are in place: limits, watchdog, follow mode, OSC and WebSocket messages, the UR driver, the status window, and clips, tested against a fake driver and URSim. It has not driven a real arm yet. See [SPEC.md](SPEC.md).
+> **Status:** early development. Limits, watchdog, follow mode, OSC and WebSocket messages, the UR driver, the status window, clips, the signed macOS app, and examples for each tool are in place, tested against a fake driver and URSim. The Windows build is planned for early 2027. It has not driven a real arm yet. See [SPEC.md](SPEC.md).
 
 > **Not affiliated with Universal Robots.** This is an independent open-source project. It is not made, endorsed, or supported by Universal Robots A/S. "Universal Robots", "UR", and "PolyScope" are their trademarks.
 
@@ -26,14 +26,14 @@ It is being built for the Human-Robot Collaboration course in the Digital Future
 ## Supported setup
 
 - Universal Robots e-Series arms on PolyScope 5. Developed against a UR10e on PolyScope 5.26 LTS.
-- macOS on Apple Silicon and Windows x64. Intel Macs are not supported.
+- macOS 12 or newer on Apple Silicon. Windows x64 is planned. Intel Macs are not supported.
 - One laptop per arm, on a wired connection.
 
 PolyScope X support is not planned for the first version.
 
 ## The app
 
-The packaged app is a DMG for macOS and an installer for Windows. Opened by itself, it reads the arm's config from `arm.toml` in its settings folder (`~/Library/Application Support/ur-robot-bridge/` on macOS, `%APPDATA%\ur-robot-bridge\` on Windows). An instructor puts it there on each lab laptop. Without one, the app runs the fake robot, so students can practise on their own laptops. Building it is described in [packaging/README.md](packaging/README.md).
+The packaged app is a DMG for macOS, on the [releases page](https://github.com/DigitalFuturesOCADU/ur-robot-bridge/releases/latest). An installer for Windows is planned for early 2027. Opened by itself, it reads the arm's config from `arm.toml` in its settings folder (`~/Library/Application Support/ur-robot-bridge/` on macOS, `%APPDATA%\ur-robot-bridge\` on Windows). An instructor puts it there on each lab laptop. Without one, the app runs the fake robot, so students can practise on their own laptops. Building it is described in [packaging/README.md](packaging/README.md).
 
 ## Development
 
@@ -54,7 +54,7 @@ uv run ur-robot-bridge --config config/arm-a.example.toml --fake
 
 The status window opens. Closing it stops the arm and quits the bridge. Then try the p5.js senders in order: [send-one-point](examples/p5js/send-one-point), [slow-generator](examples/p5js/slow-generator), and [follow-mouse](examples/p5js/follow-mouse).
 
-[examples/](examples/) has senders for p5.js, Processing, TouchDesigner, Unity, Blender, Python and three.js. [templates/](templates/) has a starter per tool for students to copy, each with an `AGENTS.md` for coding agents. The agent guide's shared part is `templates/_shared/bridge.md`; after editing it, run `uv run python scripts/sync_templates.py` to copy it into every template.
+[examples/](examples/) has senders for p5.js, Processing, TouchDesigner, Unity, Blender, Python and three.js, and for an Arduino through p5.js, three.js or TouchDesigner. [templates/](templates/) has a starter per tool for students to copy, each with an `AGENTS.md` for coding agents. The agent guide's shared part is `templates/_shared/bridge.md`; after editing it, run `uv run python scripts/sync_templates.py` to copy it into every template.
 
 Other options:
 

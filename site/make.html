@@ -94,7 +94,7 @@ function nextTarget() {
     cx, cy, cz = [(a + b) / 2 for a, b in zip(lo, hi)]
     return (cx + 15 * math.sin(t / 4), cy + 10 * math.sin(t / 2), cz)</pre></div>
   <h3 id="pattern-points">Visit points in order</h3>
-  <p>Use <code>/move</code>, not <code>/target</code>, and send each point when the last one arrives. The p5.js <a href="examples.html#slow-generator">slow generator</a> and Python <a href="examples.html#python">send points</a> examples do this.</p>
+  <p>Use <code>/move</code>, not <code>/target</code>, and send each point when the last one arrives. The Python <a href="examples.html#python">send points</a> example does this. The p5.js <a href="examples.html#slow-generator">slow generator</a> sends on a timer instead, so a slow move can be replaced before it arrives.</p>
   <h3 id="pattern-look">Point at something</h3>
   <p>Stream <code>/look</code> with a look point instead of <code>/target</code>. The tool goes where it needs to, to point at it. Good for following a person around the table. See <a href="using.html#look">Look at things</a>.</p>
   <h3 id="pattern-pause">Pause on purpose</h3>
@@ -128,7 +128,7 @@ function nextTarget() {
 
 <section>
   <h2 id="other-tools">Other tools</h2>
-  <p>Anything that sends OSC or opens a WebSocket can drive the bridge: Max, Pure Data, openFrameworks, or Arduino through a small Python program on the same laptop. Use a starter as the model:</p>
+  <p>Anything that sends OSC or opens a WebSocket can drive the bridge: Max, Pure Data or openFrameworks, for example. An Arduino goes through a program on the same laptop, as the <a href="examples.html#arduino">Arduino examples</a> do. Use a starter as the model:</p>
   <ol>
     <li>Send <code>/workspace</code> and read the reply, to get the box. Over WebSocket it arrives by itself.</li>
     <li>Wait for a person to turn Drive on.</li>

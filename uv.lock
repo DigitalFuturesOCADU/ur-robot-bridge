@@ -519,7 +519,7 @@ wheels = [
 
 [[package]]
 name = "ur-robot-bridge"
-version = "0.1.0.dev0"
+version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },

@@ -10,4 +10,4 @@ Move the mouse off the canvas and the targets stop. After 250 ms the bridge paus
 
 The canvas is the box seen from above, with screen right as +x and screen up as +y in the robot base frame. Check that this matches the room before using it on an arm.
 
-Positions are in centimetres in the robot's own coordinates. Set `BOX_MIN` and `BOX_MAX` at the top of the sketch to your arm's box, which the bridge window shows under the 3D view.
+Positions are in centimetres in the robot's own coordinates. The sketch maps the canvas to the box the bridge sends when it connects. `BOX_MIN` and `BOX_MAX` at the top are only starting values.

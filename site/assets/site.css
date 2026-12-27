@@ -54,7 +54,7 @@ main { padding: 44px 52px 80px; max-width: 820px; }
   .menu-button { display: block; }
   .site-header nav { display: none; width: 100%; padding: 6px 0 8px; flex-direction: column; }
   .site-header.open nav { display: flex; }
-  .wrap { grid-template-columns: 1fr; }
+  .wrap { grid-template-columns: minmax(0, 1fr); }
   nav.toc { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 20px; }
   main { padding: 28px 20px 60px; }
 }

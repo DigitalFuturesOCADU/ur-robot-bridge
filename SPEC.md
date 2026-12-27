@@ -36,11 +36,12 @@ Modules, roughly:
 | `units.py` | Centimetres and degrees for people, metres and radians for the code |
 | `rotation.py` | Axis-angle and quaternion helpers for turning the tool |
 | `kinematics.py` | UR10e forward kinematics, so joint setpoints can be checked against the box |
+| `clearance.py` | How far the arm and gripper are from the table, from the joints |
 | `clips.py` | Clip files, clip checks, and playback planning |
 | `filters.py` | Target smoothing (One Euro filter or similar) |
 | `watchdog.py` | Stop motion when targets stop arriving |
 | `modes/follow.py` | Target following |
-| `modes/clips.py` | Record and play clips and poses |
+| `modes/clips.py` | Record, preview and play clips and poses |
 | `touch.py` | Turn force readings into push, tap, and lean events (planned, not built) |
 | `driver/ur.py` | The only module that imports `ur_rtde` |
 | `driver/fake.py` | In-memory robot for tests and offline UI work |
@@ -114,6 +115,12 @@ Every setpoint sent to the driver passes a final gate in `limits.py`. It checks 
 
 - **Joint check on `/target` and `/move`.** The robot solves its own inverse kinematics for `servoL`. The gate solves them too, with the bridge's UR10e model, starting from the joints of the last setpoint, so it knows what each setpoint asks of each joint. It stops the arm and latches if a setpoint is out of reach, would take a joint past ±360°, or would turn a joint faster than `limits.max_follow_joint_speed`, 90°/s. Within the caps that only happens near a straight arm. Across the course box at full tool speed, 99% of poses need under 85°/s, and the few over it are at the far top edge with the tool tilted.
 - **Reach before starting.** A `/move`, or a `/target` that starts or jumps a run, is first walked along its straight line in 4 cm steps with the same model. If the arm cannot get there at that angle, cannot get there without its joints swinging round a straight arm, or would pass a joint's range, the message is refused with the reason and the arm does not start. A refused `/target` counts as rejected, as a jump does. The gate's per-setpoint check is the backstop.
+- **Table clearance.** The box limits the gripper tip, so with the tool lying flat near the box floor a wrist could reach the table with the tip still inside. A `/look` at `110 -60 6` from 10 or 20 cm did this on the fake robot. `clearance.py` works out the height of the elbow, wrists and gripper from the joints. The arm's parts are balls fitted to Universal Robots' UR10e meshes, 6.7 to 7.7 cm in radius. The gripper is a set of corners that hold it at every opening, so the check does not depend on how far it is open.
+  - **Before starting.** A `/target`, `/look` or `/move` whose path or end brings any part within 2 cm of the table is refused with the part and its height. It counts as rejected, and nothing latches.
+  - **While moving.** At every setpoint, in every mode, the gate asks where the lowest part would be after braking from its speed now. If that is under 1 cm, it stops the arm and latches. The gap between 1 and 2 cm keeps a goal that was fine to start toward from tripping the gate on the way in.
+  - **Clips and poses** are checked on save and before playing, and so is the way to their start.
+  - **Starting close.** An arm left nearer than that, by hand or from the pendant, may move away from the table but not nearer.
+  - **What it leaves out.** The table is a level surface with no edges, at `limits.table_z`. Nothing checks the arm against itself, its stand, objects or people. On a real arm with `gripper.enabled` off, only the arm is checked. **(to test)** the heights on the arm, against a ruler.
 - **The model has to match.** `begin()` compares the model with the robot's TCP pose, as for clips, and refuses beyond 10 mm. In URSim, during a `/move`, the model's joints stay within 3° of the robot's, which lag their setpoint.
 
 ### 4a. Clips and poses
@@ -126,6 +133,7 @@ A clip is joint positions sampled at 125 Hz while the arm moved, plus the TCP po
 - **Planning.** Before a clip plays, every setpoint is computed and run through the gate's own checks. A clip that would go over a cap is slowed as a whole, which keeps its shape. The window and `/status` say which cap slowed it. Playback eases in and out over 0.5 s. The noise in hand-guided recordings is smoothed over 60 ms.
 - **Saving a pose.** A pose is the bridge's saved waypoint. Save pose keeps where the arm is now. If the tool is turned or tilted past the `/target` limits, the save still works and says so, since the next `/target` turns the tool back within them.
 - **Getting to the start.** Playback waits for the arm to be still, then moves to the clip's first joint positions at the approach share of the joint speed cap, with the tool at no more than the approach speed. If that move would leave the box, the clip is refused.
+- **Preview.** The window's Preview button makes the same plan as Play, from where the arm is, and sends nothing to the robot. The 3D view draws the tool's path and a see-through arm moving along it in real time, with a slider. The panel gives the time to the start and for the clip, the speed used and what slowed it, the tool's fastest moment, and the part that comes nearest the table. If Play would refuse, Preview gives the same reason. It works while stopped, and not while the arm moves or records. It closes when the arm moves, since the plan starts from where the arm was. Play plans and checks again. It is a window control, `/api/clip/preview`, not a message.
 - **Who has the arm.** One mode moves the arm at a time. `/clip/play` while following ends following without a stop. Targets are ignored while a clip plays. When the clip ends, the next target starts following with the usual first-target rule. `/clip/stop` stops and holds without latching. `/stop` latches as always.
 
 ### 4b. Looking
@@ -227,7 +235,7 @@ Lessons from PrimusV3, where a Python server and separate browser windows had se
 - Last messages lists the 10 most recent messages, newest first, with their arguments as sent and what the bridge did: moved, held to the box, refused and why, ignored while stopped. A stream of `/target` or `/look` collapses into one row with a count. Messages from the window are marked.
 - The poses and clips table shows where each one ends, in cm with yaw and tilt. Each pose has a Copy /move button, which copies it as a `/move` message to paste into a sketch.
 - An Instructor section, collapsed by default, holds the filter tuning, the ignored and error counters, the OSC out port and the servo loop. The filter can be tuned there while running. Changes are not saved. It shows the `[filter]` lines to paste into the config.
-- The window's Poses and clips card records, saves, discards, saves poses, and plays saved clips with a speed slider. It shows the clips folder. While typing a name, Space types a space; Escape still stops.
+- The window's Poses and clips card records, saves, discards, saves poses, and previews and plays saved clips with a speed slider. It shows the clips folder. While typing a name, Space types a space; Escape still stops.
 - The page and its files are sent with `Cache-Control: no-cache`, so a browser or the window never runs an old page against a newer bridge.
 - The window's buttons use POST requests under `/api/`. Only the bridge's own page, or programs that send no Origin header, may use them, and each request needs an `X-Bridge-Control` header. A page on another site, or a student's page on another localhost port, cannot stop, retune or quit the bridge. Senders use `/stop` and `/resume` messages instead.
 - Resume and the working area are not on HTTP. The window's Resume button and Working area card call the bridge through pywebview's `js_api` (`window_api.py`), which only the window's own page can reach. Headers and Origin can be faked by any local program, so an HTTP resume would let a script clear a stop someone made at the window. The page opened in an ordinary browser shows everything but cannot resume.
@@ -329,7 +337,7 @@ allowed_origins = []      # extra web pages allowed to open a WebSocket
 5. **Clips.** Record against URSim joint data, playback with start-pose move.
 6. **Builds.** Signed macOS and Windows builds with smoke test.
 7. **Hardware.** Supervised tests on a UR10e. Servo tuning, Local mode behaviour, touch thresholds.
-8. **Examples.** Senders and a starter template for p5.js, Processing, TouchDesigner, Unity, Blender, Python and three.js, each template with an `AGENTS.md` for coding agents. Arduino examples over USB and Bluetooth go through a program on the laptop. Phone tilt and ESP32 on Wi-Fi wait for the opt-in network setting and a test on the lab network.
+8. **Examples.** Senders and a starter template for p5.js, Processing, TouchDesigner, Unity, Blender, Python and three.js, each template with an `AGENTS.md` for coding agents. A skill in `skills/ur-robot-bridge` gives agents the same guide in any project, and a script that checks a program against the fake robot by reading `/status`. Arduino examples over USB and Bluetooth go through a program on the laptop. Phone tilt and ESP32 on Wi-Fi wait for the opt-in network setting and a test on the lab network.
 
 ## 10. Open questions
 

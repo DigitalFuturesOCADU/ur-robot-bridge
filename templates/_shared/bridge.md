@@ -11,8 +11,9 @@ Open the bridge app before running this project. On a laptop without an arm, it 
 - **Centimetres and degrees, in the robot's base frame.** Not metres, not millimetres. The pendant shows millimetres, so divide its numbers by 10. Most of the box has negative y: the table is in front of the robot, in the -y direction.
 - **Map inputs into the box the bridge reports.** It sends the box as `/workspace` when a WebSocket connects, and in reply to `/workspace` over OSC. Do not hard-code a bigger range. Points outside are held at the nearest face of the box.
 - **Stream `/target` or `/look` at 20 to 60 messages a second**, at a steady rate, in small steps. A jump of more than 5 cm between two targets is refused. Stop sending to pause the arm. After a quarter of a second with no targets it pauses where it is.
+- **The first target after a start or a pause may be far away.** The arm goes to it slowly, at 5 cm/s, and follows normally once it is close. A stream that keeps moving faster than that is never caught, so start the path from the tool's position in `/state`, or hold the first point until the mode is `follow`.
 - **The arm trails a stream** by a few centimetres, more when it moves fast, because the bridge smooths targets. To end a stream at a point, keep sending that point until `/state` shows the tool there. Stopping as soon as the last point is sent leaves the arm short of it.
-- **Use `/move` for single points.** Wait for `/status` to say `Arrived` (or for `busy` in `/state` to go to 0) before sending the next one. A new `/move` replaces the one under way.
+- **Use `/move` for single points.** Wait for `/status` to say `Arrived` before sending the next one. Catch it as the message comes in: another `/status` follows at once, so a program that only looks at the latest text now and then misses it. `busy` in `/state` also goes back to 0. A new `/move` replaces the one under way.
 - **Smooth noisy input** (cameras, sensors, audio) before sending it, for example with a moving average or `lerp` toward the new value. Jittery targets make a jittery arm.
 - **Always give the person a way to stop.** A Stop button or the space bar that sends `/stop`. A Resume button may send `/resume`, which clears only a stop this program made. Never send `/resume` automatically.
 - **Show what the robot is doing.** Read `/state` and `/status` and show the mode and the last status text somewhere the person can see it.
@@ -31,13 +32,15 @@ The box is set per arm. Always use the one the bridge reports, as above.
 
 The tool angle is in degrees, starting from fingers pointing straight down. **yaw** turns the tool about the vertical, up to 90° either way, positive anticlockwise seen from above. **tilt_x** and **tilt_y** lean it about the base x and y axes, up to 30° either way.
 
+A `/move` or `/target` without angles turns the tool back to its resting angle, 0 0 0. To keep the angle the tool has now, read yaw, tilt_x and tilt_y from `/state` once at the start and send them with every point.
+
 ## Messages
 
 | Send | Arguments | What it does |
 |---|---|---|
 | `/move` | x y z, then optionally yaw, or yaw tilt_x tilt_y, then optionally speed | Go to one point in a straight line and stop there. Default 5 cm/s. Speed is 0 to 1 of the 25 cm/s cap |
 | `/target` | x y z, then optionally yaw, or yaw tilt_x tilt_y | Follow a live stream of points, 20 to 60 a second |
-| `/look` | look point x y z, distance, optionally roll | Point the tool at a point from that far away, like a desk lamp. Stream it like `/target` |
+| `/look` | look point x y z, distance, optionally roll | Point the tool at a point from that far away, like a desk lamp. Stream it like `/target`. Low points past the edge of the box can be refused, because a wrist would be at the table |
 | `/look/axis` | `+x` `-x` `+y` `-y` `+z` `-z`, optionally object length | Which tool axis looks, and how far a held object reaches past the gripper tip. Only while the arm is still |
 | `/pose` | name, optionally speed | Go to a pose saved in the bridge's window |
 | `/clip/play` | name, optionally speed | Play a clip recorded in the window |
@@ -45,7 +48,7 @@ The tool angle is in degrees, starting from fingers pointing straight down. **ya
 | `/gripper` | amount (0 open, 1 closed), optionally speed and force | Move the fingers |
 | `/gripper/open`, `/gripper/close` | optionally speed and force | Open or close fully |
 | `/stop` | | Stop the arm |
-| `/resume` | | Clear a stop this program's own `/stop` made |
+| `/resume` | | Clear a stop made by a `/stop` message. A stop made at the window or by the robot stays |
 | `/workspace` | | Ask for the working area |
 | `/workspace/set` | x0 y0 z0 x1 y1 z1 | Make the working area smaller, only while the arm is still and with the tool inside |
 | `/workspace/reset` | | Back to the full working area |

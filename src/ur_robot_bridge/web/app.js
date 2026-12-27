@@ -112,9 +112,72 @@ setText("clip-speed-value", clipSpeed().toFixed(2));
 $("clip-list").addEventListener("click", (e) => {
   const name = e.target.dataset && e.target.dataset.play;
   if (name) control("/api/clip/play", { name, speed: clipSpeed() });
+  const look = e.target.dataset && e.target.dataset.preview;
+  if (look) openPreview(look);
   const text = e.target.dataset && e.target.dataset.copy;
   if (text) copyText(text);
 });
+
+// Preview: the planned motion, drawn by a see-through arm. Nothing moves.
+let preview = null; // what the bridge planned, while the panel is open
+
+async function openPreview(name) {
+  const data = await control("/api/clip/preview", { name, speed: clipSpeed() });
+  if (!data) return;
+  closePreview();
+  $("preview").hidden = false;
+  $("preview").scrollIntoView({ block: "nearest" });
+  const p = data.ok ? data.preview : null;
+  for (const id of ["preview-replay", "preview-time", "preview-clock", "preview-play"]) $(id).hidden = !p;
+  if (!p) {
+    setText("preview-text", `No preview. ${data.status}`);
+    return;
+  }
+  preview = p;
+  setText("preview-text", previewText(p));
+  setText("preview-play", p.kind === "pose" ? "Go on the arm" : "Play on the arm");
+  View3D.preview(p, showPreviewTime);
+}
+
+function previewText(p) {
+  if (p.seconds < 0.05) return `"${p.name}": the arm is already there.`;
+  const s = (v) => `${v.toFixed(1)} s`;
+  let text = `"${p.name}": `;
+  if (p.kind === "pose") text += `${s(p.seconds)} to get there.`;
+  else {
+    text += p.approach_seconds > 0 ? `${s(p.approach_seconds)} to reach its start, then ` : "";
+    text += `${s(p.seconds - p.approach_seconds)} at ${p.speed.toFixed(2)} of recorded speed`;
+    text += p.slowed_by ? `, slowed by ${p.slowed_by}.` : ".";
+  }
+  text += ` The tool goes fastest at ${s(p.top_speed_at)}, ${one(p.top_speed * 100)} cm/s.`;
+  return `${text} Nearest the table: ${p.clearance_part}, ${one(p.clearance * 100)} cm above it.`;
+}
+
+function showPreviewTime(t) {
+  $("preview-time").value = preview.seconds ? Math.round((1000 * t) / preview.seconds) : 0;
+  setText("preview-clock", `${t.toFixed(1)} of ${preview.seconds.toFixed(1)} s`);
+}
+
+function closePreview() {
+  preview = null;
+  $("preview").hidden = true;
+  View3D.preview(null);
+}
+
+// The plan starts from where the arm was. Once the arm moves it no longer holds.
+function checkPreview(s) {
+  if (!preview || !s.arm) return;
+  const was = preview.frames[0].arm;
+  const moved = s.arm.some((p, i) => Math.hypot(p[0] - was[i][0], p[1] - was[i][1], p[2] - was[i][2]) > 0.005);
+  if (moved || (s.clips && s.clips.playing)) closePreview();
+  else $("preview-play").disabled = s.latched || !s.robot.connected || !!s.clips.recording;
+}
+
+$("preview-replay").addEventListener("click", () => View3D.previewAt(0, true));
+$("preview-time").addEventListener("input", () => View3D.previewAt((preview.seconds * $("preview-time").value) / 1000, false));
+$("preview-play").addEventListener("click", () => control("/api/clip/play", { name: preview.name, speed: clipSpeed() }));
+$("preview-close").addEventListener("click", closePreview);
+$("clip-speed").addEventListener("change", () => { if (preview) openPreview(preview.name); });
 
 // A saved pose or clip end, in cm and degrees, and as a /move message.
 const one = (v) => (Math.round(v * 10) / 10 || 0).toString();
@@ -308,7 +371,10 @@ function renderClips(s) {
       });
       b.dataset.play = item.name;
       b.disabled = s.latched || !s.robot.connected || !!rec;
-      td.append(b);
+      const v = Object.assign(document.createElement("button"), { type: "button", className: "action", textContent: "Preview" });
+      v.dataset.preview = item.name;
+      v.disabled = !s.robot.connected || !!rec || !!p;
+      td.append(v, " ", b);
     }
     tr.append(td);
     return tr;
@@ -457,6 +523,7 @@ function pendantText(pose) {
 
 function renderPosition(s) {
   View3D.update(s);
+  checkPreview(s);
   if (!s.position) {
     setText("position", "Tool position not available");
   } else {

@@ -66,6 +66,26 @@ def chain(q: Joints6 | list[float], tcp: Pose6 | list[float] = (0.0,) * 6) -> li
     return points
 
 
+def heights(q: Joints6 | list[float]) -> tuple[list[float], tuple[float, float, float]]:
+    """How high the end of each link is, and how far each flange axis points up.
+
+    The six heights are the DH frames after each joint: the shoulder, the
+    elbow, the end of the forearm, wrist 1, wrist 2 and the flange. This is the
+    third row of the arm's matrices, so it costs little at the servo rate.
+    """
+    d, a, alpha = UR10E_DH["d"], UR10E_DH["a"], UR10E_DH["alpha"]
+    x, y, z, p = 0.0, 0.0, 1.0, 0.0
+    out = []
+    for i in range(6):
+        ct, st = math.cos(q[i]), math.sin(q[i])
+        ca, sa = math.cos(alpha[i]), math.sin(alpha[i])
+        along, across = x * ct + y * st, y * ct - x * st
+        p += along * a[i] + z * d[i]
+        x, y, z = along, across * ca + z * sa, z * ca - across * sa
+        out.append(p)
+    return out, (x, y, z)
+
+
 def position(q: Joints6 | list[float], tcp: Pose6 | list[float] = (0.0,) * 6) -> tuple[float, float, float]:
     m = _mul(_flange(q), _pose_matrix(tcp))
     return (m[0][3], m[1][3], m[2][3])

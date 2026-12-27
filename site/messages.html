@@ -48,6 +48,7 @@
     <tr><td><code>/clip/play</code></td><td>name, optionally speed as a share of the recorded speed</td><td>Play a clip saved in the window.</td></tr>
     <tr><td><code>/clip/stop</code></td><td></td><td>Stop a clip and hold.</td></tr>
   </table></div>
+  <p>Without angles, <code>/move</code> and <code>/target</code> turn the tool back to its resting angle, 0 0 0. To keep the angle it has now, read yaw, tilt_x and tilt_y from <code>/state</code> once at the start and send them with every point.</p>
 
   <h3 id="stop-resume">Stop and resume</h3>
   <div class="table-wrap"><table>

@@ -8,6 +8,9 @@ thread: wait for the arm to be still, load and check the clip, and plan every
 setpoint of a slow joint move to the clip's start and of the clip itself. The
 servo loop then sends one planned setpoint per tick through the motion gate,
 which checks each one again.
+
+preview_clip makes the same plan from where the arm is, for the window to draw,
+and sends nothing to the robot.
 """
 
 from __future__ import annotations
@@ -24,6 +27,8 @@ from ..clips import RECORD_RATE_HZ, Clip, ClipError, ClipStore, check_clip, chec
 from ..config import Config
 from ..driver.base import Joints6, Pose6
 from ..limits import SETTLE_S, MotionGate, MotionRefused
+from ..rotation import matrix
+from ..vec import dist
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +37,8 @@ STILL_FOR_S = 0.15
 SETTLE_TIMEOUT_S = 5.0
 START_DRIFT_RAD = 1e-3  # the arm may drift this far while a plan is made
 PATH_POINTS = 300  # most points of the planned tool path sent to the window
+PREVIEW_FRAMES = 400  # most arm poses in a preview
+PREVIEW_FPS = 25.0
 
 
 # Recording
@@ -355,10 +362,7 @@ class ClipPlayer:
         """Where the tool will go, thinned to at most PATH_POINTS, in millimetre-rounded metres."""
         if not setpoints:
             return []
-        stride = max(1, -(-len(setpoints) // PATH_POINTS))  # rounded up
-        picked = setpoints[::stride]
-        if picked[-1] is not setpoints[-1]:
-            picked.append(setpoints[-1])
+        picked = [setpoints[i] for i in _thin(len(setpoints), -(-len(setpoints) // PATH_POINTS))]
         tcp = self._config.tool.tcp_offset
         return [tuple(round(v, 4) for v in kinematics.position(q, tcp)) for q in picked]  # type: ignore[misc]
 
@@ -387,3 +391,58 @@ class ClipPlayer:
                 raise ClipError("The arm did not come to rest, so the clip did not start")
             last, last_t = q, now
             time.sleep(0.02)
+
+
+def _thin(n: int, stride: int) -> list[int]:
+    """Every stride-th index below n, and always the last."""
+    picked = list(range(0, n, max(1, stride)))
+    if picked and picked[-1] != n - 1:
+        picked.append(n - 1)
+    return picked
+
+
+# Preview
+
+
+def preview_clip(gate: MotionGate, config: Config, clip: Clip, here: Joints6, speed: float) -> dict:
+    """What playing the clip from joints `here` would do, without moving the arm.
+
+    Uses the same checks and planning as ClipPlayer, so it shows the motion
+    that Play would make and raises ClipError where Play would refuse. Times
+    in seconds, lengths in metres.
+    """
+    check_clip(clip, config, gate.workspace)
+    play = plan_play(clip, speed, gate.new_joint_path())
+    approach = plan_approach(
+        here, play.start, gate.new_joint_path(), config.limits.approach_speed, config.limits.max_speed
+    )
+    q = [here, *approach, *play.setpoints]
+    dt, tcp = gate.dt, config.tool.tcp_offset
+    tip = [kinematics.position(v, tcp) for v in q]
+    top, top_at = 0.0, 0.0
+    for i in range(1, len(tip)):
+        v = dist(tip[i], tip[i - 1]) / dt
+        if v > top:
+            top, top_at = v, i * dt
+    nearest = min((gate.table.lowest(v) for v in q), key=lambda low: low.height)
+    frames = []
+    for i in _thin(len(q), max(round(1.0 / (PREVIEW_FPS * dt)), -(-len(q) // PREVIEW_FRAMES))):
+        m = matrix(kinematics.orientation(q[i]))
+        frames.append({
+            "t": round(i * dt, 3),
+            "arm": [[round(c, 4) for c in p] for p in kinematics.chain(q[i], tcp)],
+            "axes": {axis: [round(m[r][c], 4) for r in range(3)] for c, axis in enumerate("xyz")},
+        })
+    return {
+        "name": clip.name,
+        "kind": clip.kind,
+        "speed": round(play.speed, 3),
+        "slowed_by": play.slowed_by,
+        "approach_seconds": round(len(approach) * dt, 2),
+        "seconds": round((len(q) - 1) * dt, 2),
+        "top_speed": round(top, 4),
+        "top_speed_at": round(top_at, 2),
+        "clearance": round(nearest.height, 4),
+        "clearance_part": nearest.part,
+        "frames": frames,
+    }

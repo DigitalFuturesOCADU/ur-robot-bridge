@@ -124,6 +124,25 @@ function nextTarget() {
     <li>what never to do: connect to the robot directly, invent messages, edit the bridge's config, or get around its limits.</li>
   </ul>
   <p>Ask for what you want in your own terms, such as "make the arm drift toward the loudest sound" or "follow my face, but slowly". Then read what it wrote, run it on the fake robot, and watch the window before going near the arm. If the agent says a limit is in the way, talk to an instructor. Do not ask it to work around the limit.</p>
+
+  <h3 id="skill">A skill for your agent</h3>
+  <p>A skill is a folder of instructions that an agent opens when a task needs it. Install this one once and it works in every project, including sketches that did not begin with a starter. The starters work without it.</p>
+  <p>It holds the same rules and messages as <code>AGENTS.md</code>, a way of working from idea to test, and a small script that watches the bridge while your program runs. The script tells the agent what was refused, what was held to the box, and where the arm paused, so it can fix its own mistakes. It only works with the fake robot.</p>
+  <ol>
+    <li>Download <a href="downloads/ur-robot-bridge-skill.zip">ur-robot-bridge-skill.zip</a> and unzip it. You get a folder named <code>ur-robot-bridge</code>.</li>
+    <li>Put that folder in your agent's skills folder, inside your home folder. Make the skills folder if it is not there.
+      <div class="table-wrap"><table>
+        <thead><tr><th>Agent</th><th>Skills folder</th><th>To ask for it by name</th></tr></thead>
+        <tbody>
+          <tr><td>Claude Code</td><td><code>.claude/skills</code></td><td>Type <code>/ur-robot-bridge</code></td></tr>
+          <tr><td>Codex</td><td><code>.agents/skills</code></td><td>Type <code>$ur-robot-bridge</code></td></tr>
+          <tr><td>Cursor</td><td><code>.cursor/skills</code></td><td>Say "use the ur-robot-bridge skill"</td></tr>
+        </tbody>
+      </table></div>
+      Folders that start with a dot are hidden. On macOS, press <kbd>Cmd</kbd> <kbd>Shift</kbd> <kbd>.</kbd> in Finder to show them.</li>
+    <li>Open UR Robot Bridge on your own laptop, so it runs the fake robot. Then ask your agent for what you want. If it does not seem to know about the bridge, start it again.</li>
+  </ol>
+  <p>The script needs Python 3.9 or later. A clean report means the bridge accepted the motion. It does not mean the motion is right for the arm, so watch it yourself, then follow the steps in <a href="#testing">Testing</a>.</p>
 </section>
 
 <section>
@@ -136,7 +155,7 @@ function nextTarget() {
     <li>Read <code>/state</code> and <code>/status</code> on port 9001, or on the WebSocket, and show them.</li>
     <li>Give a Stop that sends <code>/stop</code>.</li>
   </ol>
-  <p>Copy the <code>AGENTS.md</code> from the starter closest to your tool, and change its first part to describe your project.</p>
+  <p>With a coding agent, install <a href="#skill">the skill</a>. Or copy the <code>AGENTS.md</code> from the starter closest to your tool, and change its first part to describe your project.</p>
 </section>
 
 <section>

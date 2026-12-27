@@ -16,7 +16,9 @@ import time
 
 import pytest
 
+from ur_robot_bridge import kinematics
 from ur_robot_bridge.bridge import Bridge
+from ur_robot_bridge.clearance import TABLE_CLEARANCE
 from ur_robot_bridge.driver.ur import URDriver
 from ur_robot_bridge.messages import Message
 
@@ -413,6 +415,45 @@ def test_a_smaller_working_area_holds_the_robot_in(bridge):
     assert _pose(bridge)[0] == pytest.approx(hi[0], abs=0.003)
     assert farthest[0] < 0.003  # the robot trails its setpoints by a little
     assert not bridge.gate.latched
+    _no_protective_stop(bridge)
+
+
+def test_a_look_that_puts_a_wrist_at_the_table_is_refused(bridge):
+    """The tool would lie flat at the box floor, with the tip in the box and a
+    wrist at the table. From some poses the arm can start toward it, and is
+    refused on the way, so this watches the clearance throughout."""
+    lowest, results = 9.0, []
+    end = time.monotonic() + 10.0
+    while time.monotonic() < end:
+        bridge.handle(Message("/look", [110, -60, 6, 20]))
+        results.append(bridge.snapshot()["recent"][0]["result"])
+        lowest = min(lowest, bridge.gate.table.lowest(_joints(bridge)).height)
+        time.sleep(1 / 30)
+    assert any("table top" in r for r in results[-30:]), results[-1]
+    assert lowest > TABLE_CLEARANCE
+    before = _joints(bridge)
+    time.sleep(0.5)
+    assert max(abs(a - b) for a, b in zip(_joints(bridge), before)) < 1e-3
+    assert not bridge.gate.latched
+
+
+def test_the_robot_makes_the_motion_the_preview_showed(bridge):
+    """The simulated arm follows the previewed joint positions, and ends where the preview does."""
+    here = _pose(bridge)[:3]
+    bridge.save_pose("ursim-preview", replace=True)
+    _hold(bridge, (here[0] + 0.04, here[1], here[2] - 0.02), 3.0)
+    time.sleep(0.6)
+    before = _joints(bridge)
+    plan = bridge.preview("ursim-preview")
+    assert plan["seconds"] > 0.5
+    time.sleep(0.3)
+    assert max(abs(a - b) for a, b in zip(_joints(bridge), before)) < 1e-3  # looking moved nothing
+    bridge.handle(Message("/pose", ["ursim-preview"]))
+    path = [f["arm"][-1] for f in plan["frames"]]
+    for q in _wait_clip(bridge):
+        tip = kinematics.position(q, bridge.config.tool.tcp_offset)
+        assert min(math.dist(tip, p) for p in path) < 0.004
+    assert math.dist(_pose(bridge)[:3], path[-1]) < 0.002
     _no_protective_stop(bridge)
 
 

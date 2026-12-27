@@ -55,7 +55,7 @@
     <li><strong>Reach check.</strong> At the start of a run, the bridge walks the straight line to the point with a model of the UR10e. If the arm cannot get there at that angle, or a joint would pass its range, the point is refused and the arm does not start.</li>
     <li><strong>Smoothing.</strong> A One Euro filter smooths the stream. It smooths a lot when the target moves slowly, which hides jitter, and little when it moves fast, which keeps the lag short.</li>
     <li><strong>Motion profile.</strong> The setpoint moves toward the smoothed target no faster than 25 cm/s and no harder than 50 cm/s&sup2;. Near a box face it slows early enough to stop at the face, so a target pushed past a face slides the tool along it.</li>
-    <li><strong>The gate.</strong> Every setpoint, from every mode, passes one last check before it goes to the robot: inside the box, finite, within the speed and acceleration caps, and no joint turning faster than 90&deg;/s. A failure here is a bug, so the gate stops the arm and latches.</li>
+    <li><strong>The gate.</strong> Every setpoint, from every mode, passes one last check before it goes to the robot: inside the box, finite, within the speed and acceleration caps, no joint turning faster than 90&deg;/s, and no part of the arm or gripper about to come within 1 cm of the table. If one fails, the gate stops the arm and latches. The checks before this one mean that should be rare.</li>
     <li><strong>The robot.</strong> The setpoint goes to the controller with <code>servoL</code>, 250 times a second.</li>
   </ol>
   <p>Because of the smoothing and the caps, the arm trails a stream by a few centimetres, more when it moves fast. To end at a point, keep sending it until the tool arrives.</p>
@@ -108,6 +108,7 @@
   <div class="table-wrap"><table>
     <tr><th>Limit</th><th>Default</th></tr>
     <tr><td>Workspace box</td><td class="num">x -40 to 40, y -90 to -40, z 15 to 65 cm</td></tr>
+    <tr><td>Arm and gripper from the table, to start a motion</td><td class="num">2 cm</td></tr>
     <tr><td>Tool speed</td><td class="num">25 cm/s</td></tr>
     <tr><td>Tool acceleration</td><td class="num">50 cm/s&sup2;</td></tr>
     <tr><td>Approach speed</td><td class="num">5 cm/s</td></tr>

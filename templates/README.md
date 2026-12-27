@@ -22,8 +22,10 @@ Every starter does the same few things:
 
 Each folder's README says how to run it. Each also has an `AGENTS.md`, which tells a coding agent (Claude Code, Codex, Cursor and others) how the bridge works and what it must never do, and a `CLAUDE.md` that points Claude Code to it. Keep both in your copy.
 
+For a project that did not begin with a starter, the skill in [skills/ur-robot-bridge](../skills/ur-robot-bridge/) gives an agent the same guide, and a script that checks a program against the fake robot.
+
 Finished examples for each tool are in [examples/](../examples/).
 
 ## For maintainers
 
-The shared part of every `AGENTS.md` is [_shared/bridge.md](_shared/bridge.md). Edit it there, then run `uv run python scripts/sync_templates.py` to copy it into each template. `tests/test_templates.py` fails while a copy is out of date.
+The shared part of every `AGENTS.md` is [_shared/bridge.md](_shared/bridge.md). Edit it there, then run `uv run python scripts/sync_templates.py` to copy it into each template and the skill. `tests/test_templates.py` fails while a copy is out of date.

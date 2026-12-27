@@ -39,6 +39,16 @@
         </div>
       </div>
       <canvas id="view3d" role="img" aria-label="3D view of the arm and gripper on the work surface, the latest target and the workspace box, with coordinates in centimetres"></canvas>
+      <div id="preview" class="preview" hidden>
+        <p id="preview-text" aria-live="polite"></p>
+        <div class="clip-row">
+          <button id="preview-replay" type="button" class="action">Replay</button>
+          <input id="preview-time" type="range" min="0" max="1000" value="0" aria-label="Time in the preview">
+          <span id="preview-clock" class="mono"></span>
+          <button id="preview-play" type="button" class="action primary">Play on the arm</button>
+          <button id="preview-close" type="button" class="action">Close</button>
+        </div>
+      </div>
       <div class="legend">
         <span><i class="sw tool"></i>Tool</span>
         <span><i class="sw target"></i>Target</span>
@@ -222,6 +232,8 @@
       </table>
       <p id="clip-empty" class="hint">No clips yet.</p>
       <p id="copy-reply" class="hint mono" aria-live="polite"></p>
+      <p class="hint">Preview draws the motion in the 3D view with a see-through arm, from where the arm is now. Nothing moves.
+        It checks the box, the caps and the table. It does not know about objects or people.</p>
       <p class="hint">Senders play them with <span class="mono">/clip/play name speed</span> and <span class="mono">/pose name</span>.
         Copy /move copies a pose as a <span class="mono">/move</span> message to paste into a sketch.
         Saved in <span id="clip-folder" class="mono"></span></p>

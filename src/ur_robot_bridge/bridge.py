@@ -57,7 +57,7 @@ from .messages import (
     status_message,
     workspace_message,
 )
-from .modes.clips import ClipPlayer, Recorder, clip_from_recording, pose_clip
+from .modes.clips import ClipPlayer, Recorder, clip_from_recording, pose_clip, preview_clip
 from .modes.follow import TURN_NOTICE, FollowMode, FollowState
 from .rotation import Quat, conj, matrix, mul, quat_from_rotvec, rotate, tool_angles, tool_orientation
 from .vec import Vec3
@@ -284,6 +284,21 @@ class Bridge:
         with self._lock:
             reply = self._play(name, speed, pose_only=False)
         return reply.args[0]  # type: ignore[return-value]
+
+    def preview(self, name: str, speed: float = 1.0) -> dict[str, Any]:
+        """What Play would do from where the arm is now. Moves nothing. Slow: call off the event loop.
+
+        Works while stopped, since looking first is most use then. Raises
+        ClipError where Play would refuse.
+        """
+        if not 0.0 < speed <= 1.0:
+            raise ClipError("Speed must be above 0 and at most 1")
+        clip = self.store.load(check_name(name))
+        with self._lock:
+            if self.player.active or self.follow.state.moving or self.recorder.active:
+                raise ClipError("The arm is moving or recording. Preview once it is still")
+            here = self.gate.actual_joints()
+        return preview_clip(self.gate, self.config, clip, here, speed)
 
     def stop_clip(self) -> str:
         with self._lock:

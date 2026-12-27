@@ -27,6 +27,8 @@ const View3D = (() => {
   let tool = null; // smoothed TCP
   let grip = null; // smoothed gripper amount, 0 open to 1 closed
   let trail = []; // [{p, t}]
+  let ghost = null; // a preview: { plan, t, playing, onTime }
+  let fade = 1; // multiplies every alpha while the see-through arm is drawn
   let lastFrame = performance.now();
   let dirty = true;
   let size = { w: 0, h: 0, dpr: 1 };
@@ -129,7 +131,7 @@ const View3D = (() => {
   function line(P, a, b, color, width = 1, dash = null, alpha = 1) {
     const pa = P(a), pb = P(b);
     ctx.save();
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = alpha * fade;
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
     if (dash) ctx.setLineDash(dash);
@@ -143,7 +145,7 @@ const View3D = (() => {
   function poly(P, points, { stroke, fill, width = 1, alpha = 1, close = false, dash = null }) {
     if (points.length < 2) return;
     ctx.save();
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = alpha * fade;
     ctx.beginPath();
     points.forEach((p, i) => { const s = P(p); i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]); });
     if (close) ctx.closePath();
@@ -170,7 +172,7 @@ const View3D = (() => {
     const s = P(p);
     const r = Math.min(maxPx, Math.max(minPx, radiusM * s[3]));
     ctx.save();
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = alpha * fade;
     ctx.beginPath();
     ctx.arc(s[0], s[1], r, 0, 2 * Math.PI);
     if (ring) { ctx.strokeStyle = color; ctx.lineWidth = 2.5; ctx.stroke(); }
@@ -319,6 +321,40 @@ const View3D = (() => {
     }
   }
 
+  // The arm's links and gripper, far parts first.
+  function drawArm(P, points, flangeAxes) {
+    const flange = points[points.length - 2];
+    const model = flangeAxes && data.gripperModel;
+    const segs = [];
+    for (let i = 1; i < points.length; i++) {
+      const isTool = i === points.length - 1;
+      const [a, b] = [points[i - 1], points[i]];
+      const depth = P(lerp(a, b, 0.5))[2];
+      if (isTool && model) {
+        segs.push({ depth, draw: () => drawGripper(P, flange, flangeAxes, model, grip || 0) });
+        continue;
+      }
+      segs.push({ depth, draw: () => {
+        const width = Math.max(2, (isTool ? 0.03 : 0.07) * P(lerp(a, b, 0.5))[3]);
+        line(P, a, b, isTool ? colors.ink : colors.muted, width, null, isTool ? 0.85 : 0.75);
+        for (const p of [a, b]) if (p !== points[0] && p !== points[points.length - 1]) dotAt(P, p, 0.035, colors.muted, { alpha: 0.9, minPx: 2 });
+      } });
+    }
+    segs.sort((a, b) => b.depth - a.depth);
+    for (const seg of segs) seg.draw();
+  }
+
+  // The previewed arm at time t, between the two frames around it.
+  function ghostAt(frames, t) {
+    let i = frames.findIndex((f) => f.t >= t);
+    if (i < 0) i = frames.length - 1;
+    const b = frames[i], a = frames[Math.max(0, i - 1)];
+    const k = b.t > a.t ? (t - a.t) / (b.t - a.t) : 1;
+    const axes = {};
+    for (const n of ["x", "y", "z"]) axes[n] = unit(lerp(a.axes[n], b.axes[n], k));
+    return { arm: a.arm.map((p, j) => lerp(p, b.arm[j], k)), axes };
+  }
+
   function draw() {
     const now = performance.now();
     const dt = Math.min(0.1, (now - lastFrame) / 1000);
@@ -384,13 +420,13 @@ const View3D = (() => {
     if (target && targetAlpha > 0 && target.accepted) grounded(P, target.accepted, tz, colors.target, targetAlpha);
 
     // The planned tool path of a clip, or the straight line of a /move, start to end.
-    const path = data.clipPath || data.movePath;
+    const path = data.clipPath || data.movePath || (ghost && ghost.path);
     if (path && path.length > 1) {
       poly(P, path, { stroke: colors.path, width: 2, alpha: 0.8, dash: [6, 4] });
       dotAt(P, path[path.length - 1], 0.01, colors.path, { ring: true });
       const end = path[path.length - 1];
       const apart = !tool || Math.hypot(P(end)[0] - P(tool)[0], P(end)[1] - P(tool)[1]) > 30;
-      if (apart) label(P, end, data.clipPath ? "clip end" : "move end", colors.path);
+      if (apart) label(P, end, data.clipPath ? "clip end" : data.movePath ? "move end" : "preview end", colors.path);
     }
 
     // Recent tool path, fading with age.
@@ -400,27 +436,22 @@ const View3D = (() => {
       line(P, trail[i - 1].p, trail[i].p, colors.tool, 3, null, Math.max(0, 0.9 * (1 - age / TRAIL_S)));
     }
 
-    // The arm, far segments first, with the gripper in its place among them.
-    if (arm) {
-      const flange = arm[arm.length - 2];
-      const model = data.flangeAxes && data.gripperModel;
-      const segs = [];
-      for (let i = 1; i < arm.length; i++) {
-        const isTool = i === arm.length - 1;
-        const [a, b] = [arm[i - 1], arm[i]];
-        const depth = P(lerp(a, b, 0.5))[2];
-        if (isTool && model) {
-          segs.push({ depth, draw: () => drawGripper(P, flange, data.flangeAxes, model, grip || 0) });
-          continue;
-        }
-        segs.push({ depth, draw: () => {
-          const width = Math.max(2, (isTool ? 0.03 : 0.07) * P(lerp(a, b, 0.5))[3]);
-          line(P, a, b, isTool ? colors.ink : colors.muted, width, null, isTool ? 0.85 : 0.75);
-          for (const p of [a, b]) if (p !== arm[0] && p !== arm[arm.length - 1]) dotAt(P, p, 0.035, colors.muted, { alpha: 0.9, minPx: 2 });
-        } });
+    if (arm) drawArm(P, arm, data.flangeAxes);
+
+    // A preview: the arm as it would be, see-through, with the tool's height on the table.
+    if (ghost) {
+      if (ghost.playing) {
+        ghost.t = Math.min(ghost.plan.seconds, ghost.t + dt);
+        if (ghost.t >= ghost.plan.seconds) ghost.playing = false;
+        ghost.onTime(ghost.t);
       }
-      segs.sort((a, b) => b.depth - a.depth);
-      for (const seg of segs) seg.draw();
+      const at = ghostAt(ghost.plan.frames, ghost.t);
+      const tip = at.arm[at.arm.length - 1];
+      grounded(P, tip, tz, colors.path);
+      fade = 0.45;
+      drawArm(P, at.arm, at.axes);
+      fade = 1;
+      dotAt(P, tip, 0.016, colors.path, { maxPx: 7 });
     }
     boxNumbers(P, ws);
 
@@ -480,7 +511,7 @@ const View3D = (() => {
     }
 
     return (
-      moving || trail.length > 0 ||
+      moving || trail.length > 0 || (ghost && ghost.playing) ||
       (target && targetAlpha > 0 && target.age < TARGET_FADE_S + 1) ||
       (lookAlpha > 0 && look.last.age < TARGET_FADE_S + 1)
     );
@@ -548,6 +579,19 @@ const View3D = (() => {
   readColors();
 
   return {
+    // Show a planned motion with a see-through arm, or end it with null.
+    preview(plan, onTime) {
+      ghost = plan && { plan, onTime, t: 0, playing: true, path: plan.frames.map((f) => f.arm[f.arm.length - 1]) };
+      if (ghost) onTime(0);
+      request();
+    },
+    previewAt(t, playing) {
+      if (!ghost) return;
+      ghost.t = t;
+      ghost.playing = playing;
+      ghost.onTime(t);
+      request();
+    },
     update(s) {
       data = {
         workspace: s.workspace,

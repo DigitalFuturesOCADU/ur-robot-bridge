@@ -1,5 +1,5 @@
-"""Make the site's downloads: the URSim kit, the station twin, and each example
-and starter, zipped.
+"""Make the site's downloads: the URSim kit, the station twin, the agent skill,
+and each example and starter, zipped.
 
     uv run python scripts/build_site.py
 
@@ -59,6 +59,8 @@ def build() -> list[Path]:
     OUT.mkdir(parents=True)
     made = [make_zip("ursim-kit.zip", [(REPO / "tools" / "ursim-kit", "ursim-kit")])]
     made.append(make_zip("ur10e-station-twin.zip", [(REPO / "twin", "ur10e-station-twin")]))
+
+    made.append(make_zip("ur-robot-bridge-skill.zip", [(REPO / "skills" / "ur-robot-bridge", "ur-robot-bridge")]))
 
     examples = REPO / "examples"
     made.append(make_zip("examples.zip", [(examples, "ur-bridge-examples")]))

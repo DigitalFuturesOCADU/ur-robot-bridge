@@ -111,6 +111,7 @@ class Servers:
         app.router.add_post("/api/clip/discard", self._api_discard)
         app.router.add_post("/api/clip/pose", self._api_pose)
         app.router.add_post("/api/clip/play", self._api_play)
+        app.router.add_post("/api/clip/preview", self._api_preview)
         app.router.add_post("/api/clip/stop", self._api_clip_stop)
         app.router.add_post("/api/gripper", self._api_gripper)
         app.router.add_post("/api/gripper/activate", self._api_gripper_activate)
@@ -217,8 +218,11 @@ class Servers:
     # Clips. Recording and saving are for the person at the laptop, so they are
     # window controls. Senders can play and stop clips with messages.
 
-    async def _clip_call(self, request: web.Request, call) -> web.Response:
-        """Run a clip action off the event loop, since some read and write files."""
+    async def _clip_call(self, request: web.Request, call, extra: dict | None = None) -> web.Response:
+        """Run a clip action off the event loop, since some read and write files.
+
+        call returns the status text, and may put more for the reply in extra.
+        """
         self._check_control(request)
         try:
             body = await request.json() if request.can_read_body else {}
@@ -230,7 +234,7 @@ class Servers:
         except (ValueError, KeyError, TypeError) as e:
             return web.json_response({"ok": False, "status": f"Bad request: {e}"}, status=400)
         ok = not text.startswith(("Error", "No clip", "Gripper not ready", "Cannot"))
-        return web.json_response({"ok": ok, "status": text})
+        return web.json_response({"ok": ok, "status": text, **(extra or {})})
 
     async def _api_record(self, request: web.Request) -> web.Response:
         return await self._clip_call(request, lambda b: self._bridge.record(
@@ -246,13 +250,17 @@ class Servers:
         return await self._clip_call(request, lambda b: self._bridge.save_pose(b["name"], replace=_flag(b, "replace", False)))
 
     async def _api_play(self, request: web.Request) -> web.Response:
-        def play(b):
-            speed = b.get("speed", 1.0)
-            if isinstance(speed, bool) or not isinstance(speed, (int, float)):
-                raise ValueError("speed must be a number")
-            return self._bridge.play(b["name"], float(speed))
+        return await self._clip_call(request, lambda b: self._bridge.play(b["name"], _speed(b)))
 
-        return await self._clip_call(request, play)
+    async def _api_preview(self, request: web.Request) -> web.Response:
+        """The planned motion of a clip or pose, for the 3D view. Nothing moves."""
+        found: dict = {}
+
+        def preview(b):
+            found["preview"] = self._bridge.preview(b["name"], _speed(b))
+            return f'Preview of "{found["preview"]["name"]}". The arm has not moved'
+
+        return await self._clip_call(request, preview, found)
 
     async def _api_clip_stop(self, request: web.Request) -> web.Response:
         return await self._clip_call(request, lambda b: self._bridge.stop_clip())
@@ -366,6 +374,13 @@ def _flag(body: dict, key: str, default: bool) -> bool:
     if not isinstance(v, bool):
         raise ValueError(f"{key} must be true or false")
     return v
+
+
+def _speed(body: dict) -> float:
+    v = body.get("speed", 1.0)
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise ValueError("speed must be a number")
+    return float(v)
 
 
 async def _no_stale_page(request: web.Request, response: web.StreamResponse) -> None:

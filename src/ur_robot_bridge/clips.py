@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import kinematics
+from .clearance import TableCheck
 from .config import Config
 from .driver.base import Joints6, Pose6
 from .limits import CAP_NAMES, JOINT_RANGE, SPEED_CAPS, TCP_POSITION_TOLERANCE, TCP_ROTATION_TOLERANCE, JointPath, Workspace
@@ -199,6 +200,7 @@ def check_clip(clip: Clip, config: Config, area: Workspace | None = None) -> Non
     full = Workspace(config.limits.box_min, config.limits.box_max)
     box = area or full
     smaller = not box.holds(full)
+    table = TableCheck(config)
     for i, (q, pose) in enumerate(zip(clip.q, clip.pose)):
         at = f" at {i / clip.rate_hz:.1f} s" if len(clip.q) > 1 else ""
         if any(abs(v) > JOINT_RANGE for v in q):
@@ -212,6 +214,9 @@ def check_clip(clip: Clip, config: Config, area: Workspace | None = None) -> Non
                     f'"{clip.name}" leaves the working area{at}. Make the working area larger in the window, or pick another.'
                 )
             raise ClipError(f'"{clip.name}" leaves the workspace box{at}. Record it again inside the box.')
+        problem = table.problem(q)
+        if problem:
+            raise ClipError(f'"{clip.name}" goes too close to the table{at}. {problem}')
 
 
 def trim_still(q: list[Joints6], rate_hz: float) -> tuple[int, int]:
@@ -258,12 +263,14 @@ def plan_play(clip: Clip, speed: float, path: JointPath, cancelled: Callable[[],
         if cancelled():
             raise ClipError("Cancelled")
         setpoints = _replay(samples, clip.rate_hz, duration, k, path.dt)
-        problem, peaks = _measure(path, start, setpoints)
+        problem, peaks, table = _measure(path, start, setpoints)
         if problem:
             raise ClipError(f'"{clip.name}" cannot play: {problem}')
         worst = min(peaks, key=lambda n: _slowdown(n, peaks[n]))
         factor = min(1.0, _slowdown(worst, peaks[worst]))
         if factor >= 1.0:
+            if table:
+                raise ClipError(f'"{clip.name}" cannot play: {table}')
             return PlayPlan(setpoints, start, k, slowed_by)
         k *= factor
         slowed_by = CAP_NAMES[worst]
@@ -294,7 +301,7 @@ def plan_approach(start: Joints6, goal: Joints6, path: JointPath, approach_speed
             u = i / n
             s = u * u * u * (10 - 15 * u + 6 * u * u)
             setpoints.append(tuple(a + d * s for a, d in zip(start, delta)))
-        problem, peaks = _measure(path, start, setpoints)  # type: ignore[arg-type]
+        problem, peaks, table = _measure(path, start, setpoints)  # type: ignore[arg-type]
         if problem:
             raise ClipError(f"The way to the start leaves the limits: {problem}. Move the arm nearer the start first")
         peaks = dict(peaks)
@@ -302,6 +309,8 @@ def plan_approach(start: Joints6, goal: Joints6, path: JointPath, approach_speed
         worst = min(peaks, key=lambda name: _slowdown(name, peaks[name]))
         factor = _slowdown(worst, peaks[worst])
         if factor >= 1.0:
+            if table:
+                raise ClipError(f"The way to the start comes too near the table: {table}. Move the arm nearer the start first")
             return setpoints  # type: ignore[return-value]
         t /= factor
     raise ClipError("The way to the start could not be fitted under the caps")
@@ -321,19 +330,27 @@ def _slowdown(name: str, ratio: float) -> float:
     return (MARGIN / ratio) ** 0.75
 
 
-def _measure(path: JointPath, start: Joints6, setpoints: list[Joints6]) -> tuple[str, dict[str, float]]:
+def _measure(path: JointPath, start: Joints6, setpoints: list[Joints6]) -> tuple[str, dict[str, float], str]:
+    """A hard problem, the peak of each cap, and where the arm comes too near the table.
+
+    How near depends on room to brake, so the last only counts once the
+    setpoints are slow enough for the caps.
+    """
     path.reset(start)
+    table = ""
     peaks = {name: 0.0 for name in CAP_NAMES}
     for i, q in enumerate(setpoints):
         step = path.measure(q)
         if step.reason:
-            return f"{step.reason} at {i * path.dt:.1f} s", peaks
+            return f"{step.reason} at {i * path.dt:.1f} s", peaks, ""
+        if step.table and not table:
+            table = f"{step.table}, at {i * path.dt:.1f} s"
         for name, r in (step.ratios or {}).items():
             if r > peaks[name]:
                 peaks[name] = r
         path.commit(step)
     # The last setpoint must be at rest, which the ramps guarantee. Check it anyway.
-    return "", peaks
+    return "", peaks, table
 
 
 def _smooth(q: list[Joints6], rate_hz: float) -> list[Joints6]:

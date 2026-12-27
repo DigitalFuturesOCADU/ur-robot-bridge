@@ -18,6 +18,7 @@ from enum import Enum
 from typing import NoReturn
 
 from . import kinematics, units
+from .clearance import TABLE_CLEARANCE, TableCheck, TableGuard
 from .config import Config, GripperConfig, LimitsConfig
 from .driver.base import DriverError, Joints6, RobotDriver
 from .gripper import GripperDevice, GripperMove
@@ -295,15 +296,17 @@ class JointStep:
     velocity: Vec3 = (0.0, 0.0, 0.0)
     orientation: Quat = (1.0, 0.0, 0.0, 0.0)
     w: Vec3 = (0.0, 0.0, 0.0)
+    height: float = 0.0  # the lowest part of the arm above the table
+    table: str = ""  # set if the arm must stop here to keep off the table
 
     def over(self, slack: float = 1.0) -> str:
-        """The first cap this step goes over, or an empty string."""
+        """The first cap this step goes over, or why it is too near the table, or an empty string."""
         if self.reason:
             return self.reason
         for name, r in (self.ratios or {}).items():
             if r > slack * (1 + 1e-6) + 1e-9:
                 return f"Setpoint is at {r:.2f} times {CAP_NAMES[name]}"
-        return ""
+        return self.table
 
 
 class JointPath:
@@ -321,6 +324,7 @@ class JointPath:
         self.dt = config.servo.dt
         # A held object, from the gripper tip to its end in the tool frame.
         self.end_offset: Vec3 = (0.0, 0.0, 0.0)
+        self._table = TableGuard(TableCheck(config), config.limits.max_accel, self.dt)
         self.q: Joints6 | None = None
         self._qd: tuple[float, ...] = (0.0,) * 6
         self._p: Vec3 = (0.0, 0.0, 0.0)
@@ -333,6 +337,7 @@ class JointPath:
         self.q = tuple(q)  # type: ignore[assignment]
         self._qd = (0.0,) * 6
         self._p, self._o = kinematics.frame(q, self._tcp)
+        self._table.reset(self.q)  # type: ignore[arg-type]
         self._v = (0.0, 0.0, 0.0)
         self._w = (0.0, 0.0, 0.0)
 
@@ -351,6 +356,7 @@ class JointPath:
         problem = object_problem(self._workspace, position, orientation, self.end_offset)
         if problem:
             return JointStep(q, problem)
+        height, table = self._table.measure(q)
         lim, dt = self._limits, self.dt
         qd = tuple((a - b) / dt for a, b in zip(q, self.q))
         velocity = scale(sub(position, self._p), 1.0 / dt)
@@ -363,7 +369,7 @@ class JointPath:
             "turn": angle_between(self._o, orientation) / dt / lim.max_angular_speed,
             "turn_accel": norm(sub(w, self._w)) / dt / lim.max_angular_accel,
         }
-        return JointStep(q, "", ratios, qd, position, velocity, orientation, w)
+        return JointStep(q, "", ratios, qd, position, velocity, orientation, w, height, table)
 
     def commit(self, step: JointStep) -> None:
         self.q = step.q
@@ -372,6 +378,7 @@ class JointPath:
         self._v = step.velocity
         self._o = step.orientation
         self._w = step.w
+        self._table.commit(step.height)
 
 
 class MotionRefused(RuntimeError):
@@ -411,6 +418,9 @@ class MotionGate:
         # Joint positions for the last servoL setpoint, from the bridge's
         # UR10e model, so joint speed and range are checked for those too.
         self._servo_q: Joints6 | None = None
+        # Keeps the arm's wrists, elbow and gripper off the table, for those setpoints.
+        self.table = TableCheck(config)
+        self._table = TableGuard(self.table, config.limits.max_accel, self.dt)
         # The last goal found reachable, with its joints, to start the next check from.
         self._reach: tuple[Vec3, Quat, Joints6] | None = None
         # A held object, from the gripper tip to its end in the tool frame. Its
@@ -542,6 +552,7 @@ class MotionGate:
             self._servo_q = kinematics.inverse_step(tuple(pose), q, self._cfg.tool.tcp_offset)  # type: ignore[arg-type]
         except ValueError:
             self._refuse("The bridge's UR10e model cannot match the robot's pose. Check the TCP and the arm model")
+        self._table.reset(self._servo_q)
         self._prev = position
         self._prev_vel = (0.0, 0.0, 0.0)
         self._prev_q = orientation
@@ -665,12 +676,16 @@ class MotionGate:
 
         pose = (*position, *rotvec_from_quat(orientation))
         q = self._servo_joints_for(pose)
+        height, problem = self._table.measure(q)
+        if problem:
+            self._refuse(f"{problem}. Press Resume in the window, then send points higher up or with the tool turned less")
         try:
             self._driver.servo_l(pose, self.dt, self._cfg.servo.lookahead, self._cfg.servo.gain)
         except DriverError as e:
             self.stop(f"Driver error: {e}", latch=True)
             raise MotionRefused(str(e)) from e
         self._servo_q = q
+        self._table.commit(height)
         self._prev = tuple(position)  # type: ignore[assignment]
         self._prev_vel = velocity
         self._prev_q = orientation
@@ -709,7 +724,8 @@ class MotionGate:
         Walks the straight line from where the arm is, or from the last goal
         checked when that is close, carrying the joint solution along. For
         rejecting a target or move before it starts, rather than stopping the
-        arm partway. The gate still checks every setpoint.
+        arm partway. It also says when a part of the arm would be at the table.
+        The gate still checks every setpoint.
         """
         tcp = self._cfg.tool.tcp_offset
         start = None
@@ -727,6 +743,7 @@ class MotionGate:
         p0, o0, q = start
         turn = rotvec_from_quat(mul(orientation, conj(o0)))
         n = max(1, math.ceil(max(dist(p0, goal) / REACH_STEP, norm(turn) / REACH_TURN)))
+        height = self.table.lowest(q).height
         for k in range(1, n + 1):
             t = k / n
             p = add(p0, scale(sub(goal, p0), t))
@@ -742,7 +759,12 @@ class MotionGate:
                     f"The way to {_fmt(goal)} passes a straight arm, where the joints would swing round. "
                     "Try lower, closer to the base, or with less tilt"
                 )
-            q = q_next
+            # Close to the table is refused, except on the way up from there.
+            low = self.table.lowest(q_next).height
+            if low < TABLE_CLEARANCE and (low < height - 1e-6 or k == n):
+                self._reach = None
+                return f"{self.table.problem(q_next)}. Try higher, or with the tool turned less"
+            q, height = q_next, low
         problem = _joint_range_problem(q)
         if problem:
             self._reach = None

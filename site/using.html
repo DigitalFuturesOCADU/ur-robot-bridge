@@ -125,6 +125,7 @@
     <li><strong>Pick the look axis for your object.</strong> In the window's Looking card, the 3D view draws the tool's x, y and z in red, green and blue. Pick the one that points the way your object should. +z points straight out of the fingers. A sketch can set it with <code>/look/axis +x</code>.</li>
     <li><strong>Set the object's length.</strong> If your object reaches past the gripper tip, type how far in cm and press Set length, or send <code>/look/axis +z 12</code>. The bridge then keeps the object's end in the box too, in every mode. Change these only while the arm is still.</li>
     <li><strong>The look is not always exact.</strong> The tool stays in the box, turns at most 90&deg; from fingers down, and keeps its wrist away from a position where it would have to spin. When any of these holds the look back, Last messages says which.</li>
+    <li><strong>Low points past the edge of the box may be refused.</strong> To look at them the tool lies flat, with a wrist under it. If any part of the arm or gripper would come within 2 cm of the table, the bridge refuses and names the part. Look at something higher, or closer to the middle of the box.</li>
   </ul>
 </section>
 
@@ -134,6 +135,7 @@
     <li><strong>A pose is a saved waypoint.</strong> Move the arm where you want it, press Save pose in the window, and name it. To get it there, use Try a point, or jog on the pendant. Jogging takes control from the bridge, which stops and says so. Save your poses, then press Resume to hand control back. Resume does not move the arm.</li>
     <li><code>/pose name</code> goes back there, like a MoveJ, at 5 cm/s or at a speed from 0 to 1. The table shows where each pose ends, and Copy /move gives the same point as a <code>/move</code>.</li>
     <li><strong>A clip is a recorded motion.</strong> Record it by guiding the arm by hand, or from the targets a sketch sends. <code>/clip/play name</code> plays it, <code>/clip/stop</code> stops it.</li>
+    <li><strong>Preview before you play.</strong> Press Preview beside a pose or clip in the window. The 3D view shows a see-through arm making the motion from where the arm is now, and the panel says how long it takes, how fast the tool gets and how near the table it comes. The arm does not move. Preview knows the box and the table, but not objects or people, so look at the real space too.</li>
   </ul>
   <p>A new <code>/pose</code> replaces the one under way, like <code>/move</code>. To visit poses in order, wait for each one to arrive:</p>
   <div class="code"><pre>const route = ["home", "left", "right", "home"];

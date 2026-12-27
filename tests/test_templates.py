@@ -1,4 +1,4 @@
-"""The student templates carry the shared agent guide, and it matches the bridge."""
+"""The student templates and the skill carry the shared agent guide, and it matches the bridge."""
 
 import re
 import sys
@@ -26,9 +26,9 @@ def test_each_template_has_agent_files_and_a_readme(folder):
     assert "@AGENTS.md" in (folder / "CLAUDE.md").read_text()
 
 
-@pytest.mark.parametrize("folder", TEMPLATES, ids=lambda p: p.name)
-def test_each_template_carries_the_current_shared_guide(folder):
-    text = (folder / "AGENTS.md").read_text(encoding="utf-8")
+@pytest.mark.parametrize("path", sync_templates.copies(), ids=lambda p: p.parent.name)
+def test_each_copy_carries_the_current_shared_guide(path):
+    text = path.read_text(encoding="utf-8")
     shared = sync_templates.SHARED.read_text(encoding="utf-8")
     assert sync_templates.synced(text, shared) == text, "run scripts/sync_templates.py"
 

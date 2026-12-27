@@ -60,7 +60,7 @@ def test_every_page_has_the_same_header_and_marks_itself(page):
 
 
 def made_downloads():
-    names = {"ursim-kit.zip", "ur10e-station-twin.zip", "examples.zip"}
+    names = {"ursim-kit.zip", "ur10e-station-twin.zip", "examples.zip", "ur-robot-bridge-skill.zip"}
     names |= {f"examples-{p.name}.zip" for p in (ROOT / "examples").iterdir() if p.is_dir()}
     names |= {f"starter-{p.name}.zip" for p in (ROOT / "templates").iterdir()
               if p.is_dir() and not p.name.startswith("_")}

@@ -37,15 +37,16 @@ def files_in(folder: Path) -> list[Path]:
 
 
 def make_zip(name: str, parts: list[tuple[Path, str]]) -> Path:
-    """Zip each (folder, name inside the zip) into OUT/name."""
+    """Zip each (folder or file, name inside the zip) into OUT/name."""
     target = OUT / name
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
-        for folder, inside in parts:
-            files = files_in(folder)
+        for source, inside in parts:
+            files = [(source, inside)] if source.is_file() else [
+                (path, f"{inside}/{path.relative_to(source).as_posix()}") for path in files_in(source)]
             if not files:
-                sys.exit(f"Nothing to zip in {folder}")
-            for path in files:
-                info = zipfile.ZipInfo(f"{inside}/{path.relative_to(folder).as_posix()}", STAMP)
+                sys.exit(f"Nothing to zip in {source}")
+            for path, name_inside in files:
+                info = zipfile.ZipInfo(name_inside, STAMP)
                 mode = 0o755 if path.suffix in EXECUTABLE else 0o644
                 info.external_attr = (0o100000 | mode) << 16
                 info.compress_type = zipfile.ZIP_DEFLATED
@@ -58,7 +59,15 @@ def build() -> list[Path]:
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
     made = [make_zip("ursim-kit.zip", [(REPO / "tools" / "ursim-kit", "ursim-kit")])]
-    made.append(make_zip("ur10e-station-twin.zip", [(REPO / "twin", "ur10e-station-twin")]))
+
+    # The station file, its setup script, and the Gripper tab the script installs.
+    station, tab = REPO / "tools" / "station-twin", "ur10e-station-twin/station_gripper"
+    made.append(make_zip("ur10e-station-twin.zip", [
+        (REPO / "twin", "ur10e-station-twin"),
+        (station / "extension", tab),
+        (station / "gripper_live.py", f"{tab}/gripper_live.py"),
+        (station / "gripper_export.py", f"{tab}/gripper_export.py"),
+    ]))
 
     made.append(make_zip("ur-robot-bridge-skill.zip", [(REPO / "skills" / "ur-robot-bridge", "ur-robot-bridge")]))
 

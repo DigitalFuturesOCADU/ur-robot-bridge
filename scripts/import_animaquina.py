@@ -31,7 +31,7 @@ IMAGES = ["animaquina-station.jpg", "animaquina-gripper.jpg", "animaquina-grippe
 TWIN = REPO / "twin"
 UR_LICENCE = REPO / "3dfiles" / "ur10e_meshes" / "LICENSE-ur_description.txt"
 DOWNLOAD = "downloads/ur10e-station-twin.zip"  # made by scripts/build_site.py
-COURSE_FILES = "Get <code>ur10e_station_twin.blend</code> from the course files and put it in your own project folder."
+COURSE_FILES = "Get the station download from the course files and unzip it."
 
 
 def between(text: str, start: str, end: str) -> str:
@@ -80,9 +80,7 @@ def convert(guide: str, index: str) -> tuple[str, list[bytes]]:
     # The guide was written for a file handed out in class. The site offers it.
     if COURSE_FILES not in body:
         sys.exit("Cannot find where the guide says to get the station file. Update COURSE_FILES.")
-    body = body.replace(COURSE_FILES, (
-        f'<a href="{DOWNLOAD}">Download the station file</a>, unzip it, and put '
-        "<code>ur10e_station_twin.blend</code> in your own project folder."))
+    body = body.replace(COURSE_FILES, f'<a href="{DOWNLOAD}">Download the station file</a> and unzip it.')
 
     # The reference part: one h2 for the sidebar's group, its sections as h3.
     ref = body.find('<div class="part" id="reference">')

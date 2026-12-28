@@ -1,0 +1,16 @@
+# The Gripper tab, as a small Blender extension. scripts/build_site.py puts
+# gripper_live.py and gripper_export.py beside this file in the download, and
+# twin/setup_station.py installs it.
+schema_version = "1.0.0"
+id = "ur_station_gripper"
+version = "0.1.0"
+name = "UR Station Gripper"
+tagline = "Move, watch and export the station twin's gripper"
+maintainer = "UR Robot Bridge"
+type = "add-on"
+license = ["SPDX:GPL-3.0-or-later"]
+blender_version_min = "5.2.0"
+
+[permissions]
+files = "Write robot programs where you choose"
+network = "Listen to UR Robot Bridge on this computer"

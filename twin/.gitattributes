@@ -1,0 +1,3 @@
+# Windows needs CRLF in the .cmd, and macOS needs LF in the .sh.
+*.cmd text eol=crlf
+*.sh text eol=lf

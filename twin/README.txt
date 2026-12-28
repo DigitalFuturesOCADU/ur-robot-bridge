@@ -6,19 +6,30 @@ work surface. The arm is rigged for Animaquina, a Blender add-on that can
 pose, simulate and program UR arms. The wireframe box is the bridge's
 workspace box. It does not render.
 
+Set up Blender once, with Blender closed:
+
+  Windows  double-click setup.cmd
+  macOS    open Terminal, type bash and a space, drag setup.sh in, press Return
+
+It downloads Animaquina 0.1.0 from its author's GitHub page (18 MB), installs
+it, and adds a Gripper tab. It connects to no robot. Then open
+ur10e_station_twin.blend, and press N over the 3D view to see the tabs.
+
 The gripper opens and closes, can be keyframed, and can show the bridge's
-gripper live. Open the Scripting tab, press Run Script, go back to Layout,
-press N over the 3D view and click the Gripper tab. Do this each time you open
-the file. The live display only listens, and so far it has only been tested
-with the bridge's fake gripper.
+gripper live. The live display only listens, and so far it has only been
+tested with the bridge's fake gripper.
+
+The Gripper tab can also export a robot program with gripper steps. That has
+been run in the URSim simulator, not with a real gripper. The program checks
+that the gripper is ready and nothing else. Try yours in URSim and review it
+with lab staff before it runs on an arm.
 
 The fingers in the file always stay parallel. The real ones can also wrap
 round an object, which the file does not show. As the gripper closes, the
 centre of the fingertips moves about 24 mm past the tool point (TCP).
 
-It needs Blender 5.2 LTS or newer, and the Animaquina add-on 0.1.0. The
-Animaquina page of the UR Robot Bridge site walks through installing the
-add-on and using the file, step by step.
+It needs Blender 5.2 LTS or newer. The Animaquina page of the UR Robot Bridge
+site walks through the setup and the file, step by step.
 
 Work on a copy, so you can always go back to this one.
 

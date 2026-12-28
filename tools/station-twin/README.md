@@ -8,6 +8,30 @@ The steps for students are in the guide, steps 11 to 13: opening and closing, ke
 
 The live display has only been tested with the bridge's fake gripper.
 
+## The Gripper tab and the setup script
+
+`extension/` makes `gripper_live.py` and `gripper_export.py` into a small Blender extension, so students do not run a script each time they open the file. `scripts/build_site.py` puts the three together in the download, as `station_gripper/`.
+
+`twin/setup.sh` and `twin/setup.cmd` find Blender and run `twin/setup_station.py` in it. That downloads Animaquina's 0.1.0 release, checks its SHA-256, installs both add-ons, and opens the station file to check them. On a Mac it leaves out `vendor_py`, the release's drivers for Windows, which gives the same add-on as Animaquina's own build script without them. To move to another release, change `VERSION` and `SHA256` there and test again.
+
+Run on a Mac with the real download, in an empty Blender 5.2.0 profile, on December 27, 2026: it installed in about 5 seconds, a second run was fine, and the gripper program it exported was byte for byte the one run on URSim. The Windows script has not been run on Windows yet.
+
+## Gripper steps in an exported program
+
+`gripper_export.py` asks Animaquina for its normal program, then adds to the text. It changes nothing in the add-on. After the move to each marked point it sends the gripper a command through the URCap's socket on the controller, port 63352, and waits until the fingers arrive or meet an object. It takes the blend off that move, so the arm is at rest. Speed and force stop at the caps in the bridge's example config, and a test keeps the two the same.
+
+The marks are a float on each point, `gripper_amount`: 0 to 1, or below 0 for no step.
+
+Run on URSim 5.26 with the kit's stand-in gripper on December 27, 2026:
+
+| Case | Result |
+| --- | --- |
+| Pick and place, seven points, three gripper steps | The arm stopped at each marked point, waited for the fingers, and finished |
+| Gripper not activated | A message on the pendant. No joint moved |
+| Gripper gone while closing | The arm stayed at the point |
+
+To check on an arm, with lab staff: that a real gripper answers the same way, that closing on an object lets the program go on, and that the object is still held during the move after it. The program leaves the payload as the installation has it, so the weight of a held object is not in it. It starts with Animaquina's joint move to the home pose, at the add-on's joint speed.
+
 ## How true it is
 
 Measured by `check_gripper.py` against Robotiq's STEP files.

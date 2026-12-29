@@ -1,16 +1,16 @@
-# A phone server for the robots
+# The phone server for the robots
 
-Phones and bridges meet in rooms on a small Cloudflare server, P5PhoneShare. Its code is in the [p5-phone](https://github.com/npuckett/p5-phone) repository, in `companion/P5PhoneShare`. For now the bridge uses Atelier 1's. This is how to give the robots their own, and what to do when the phone libraries are released.
+Phones and bridges meet in rooms on a small Cloudflare server, P5PhoneShare. Its code is in the [p5-phone](https://github.com/npuckett/p5-phone) repository, in `companion/P5PhoneShare`. The robots have their own copy of it, `ur-robot-share`, separate from Atelier 1's.
 
-## Why a separate one
+## What it shares
 
-Cloudflare's free plan allows 100,000 requests a day for a whole account, whatever runs on it. If a crowd piece in another course uses them up, robot rooms stop too, until midnight UTC. So the robots need their own **account**, not only their own server. In the rehearsal, 30 phones sending all the time used about 25,000 requests an hour.
+It is on the maintainer's Cloudflare account, the same one as Atelier 1's server. The two have separate rooms and separate versions, but Cloudflare's free plan allows 100,000 requests a day for the **whole account**. If a crowd piece in another course uses them up, robot rooms stop too, until midnight UTC. In the rehearsal, 30 phones sending all the time used about 25,000 requests an hour.
 
-Do this before phones drive an arm. The server must also be the version that knows room owners, or a page in the room can pose as the robot.
+If that becomes a problem, deploy it on an account of its own, or move this account to a paid plan.
 
 ## Deploy it
 
-You need a Cloudflare account that has nothing else on it, and Node.js. The version with room owners is on p5-phone's `share-owner` branch until it is merged.
+To deploy a new version, or on another account. You need Node.js and an up to date p5-phone.
 
 ```bash
 cd p5-phone/companion/P5PhoneShare
@@ -20,7 +20,7 @@ cd p5-phone/companion/P5PhoneShare
 npm install
 ```
 
-Sign in to the robots' account. This replaces the sign-in on this computer, so check which account it is before you deploy.
+Sign in, and check which account it is before you deploy.
 
 ```bash
 npx wrangler login
@@ -30,29 +30,29 @@ npx wrangler login
 npx wrangler whoami
 ```
 
+The name matters. Without it, this updates Atelier 1's server.
+
 ```bash
 npx wrangler deploy --name ur-robot-share
 ```
 
-It prints the address, `https://ur-robot-share.<your subdomain>.workers.dev`. Sign in to the other account again before you next deploy Atelier 1's server.
+It prints the address, `https://ur-robot-share.<your subdomain>.workers.dev`.
 
 ## Check it
 
 From the bridge's folder, with the address it printed:
 
 ```bash
-uv run python scripts/rehearse_phones.py --server https://ur-robot-share.YOUR-SUBDOMAIN.workers.dev
+uv run python scripts/rehearse_phones.py --server https://ur-robot-share.npuckett.workers.dev
 ```
 
 It runs two bridges with fake robots and 30 simulated phones for about 40 seconds. Every line must say `ok`. If it says "This server cannot show which member is the robot", the older version was deployed.
 
-## Use it
+## Use it on another address
 
 Set `PHONE_SERVER` in `src/ur_robot_bridge/config.py` to the address, and build the app again. Pages do not change, since the scanned code carries the address. To try it on one laptop first, set `server` under `[phones]` in that laptop's config.
 
-## When p5-phone and three-phone are released
-
-The phone pages load the published libraries, now p5-phone 1.16.1 and three-phone 0.3.0. They work with both servers, but only newer versions can tell which member is the robot and send to it alone.
+## When p5-phone or three-phone has a new version
 
 1. Change the version in the `<script>` tag of every page: `templates/phone-*/*.html` and `site/remote/index.html`. `tests/test_templates.py` checks that they agree.
 2. Run the starters on a phone once more: `uv run python scripts/try_phones.py templates/phone-p5js-one`.

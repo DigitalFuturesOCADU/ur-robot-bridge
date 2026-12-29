@@ -1,6 +1,6 @@
 # Phones and tablets with the bridge: plan
 
-2026-12-29. Steps 1 to 4 are built, for the fake robot and URSim. Steps 5 and 6 are ready and need the maintainer: real phones on campus, and a Cloudflare account. Step 7 is not started. The changes in step 3 are not released, so the live server and the published libraries are still the old ones. It covers the bridge, p5-phone, three-phone, and the Cloudflare server they share.
+2026-12-29. Steps 1 to 4 are built, for the fake robot and URSim. Step 6 is done, and step 5 waits for real phones on campus, after 10 January 2027. Step 7 is not started. The changes in step 3 are released in p5-phone 1.17.0 and three-phone 0.4.0. It covers the bridge, p5-phone, three-phone, and the Cloudflare server they share.
 
 ## The idea
 
@@ -117,12 +117,12 @@ A phone drives only while a finger is down. Lifting it ends the stream, and the 
 
 ## Order of work
 
-1. **Prove it. Built.** The bridge joins a room and one phone moves the fake robot. Uses the current server and unchanged libraries. The bridge refuses arms. Still to try with a real phone.
+1. **Prove it. Built.** The bridge joins a room and one phone moves the fake robot. Uses the current server and unchanged libraries. The bridge refuses arms. The maintainer tried it with their own phone on 2026-12-29.
 2. **Driver and window. Built.** The switch, the driver, stops, late messages, and the Phones section with its code. Tests use a stand-in room and no network.
-3. **Server and libraries. Built, not released.** Owner, ids, events to one member, on the branch `share-owner` of p5-phone and of three-phone. Checked on one Mac with old and new servers and libraries together. Left to do, by the maintainer: release both libraries and redeploy the server.
-4. **Starters and pages. Built.** The remote, five starters, the Phones page, the skill. They go online with the next push to `main`, and the bridge needs a new release for students to have the Phones section. They work with the server and libraries of today, and with the ones from step 3.
+3. **Server and libraries. Released.** Owner, ids, events to one member, in p5-phone 1.17.0 and three-phone 0.4.0. Checked on one Mac with old and new servers and libraries together. Atelier 1's own server still runs the older version, which works with both.
+4. **Starters and pages. Built.** The remote, five starters, the Phones page, the skill. They come with version 0.2.0 of the app.
 5. **Rehearsal. Half done.** `scripts/rehearse_phones.py` runs two bridges and 30 simulated phones at once. It passed on this Mac, and through the Atelier 1 server from this Mac's Wi-Fi. Still to do: real phones on campus Wi-Fi with the fake robot. [PHONES_SERVER.md](PHONES_SERVER.md) has a list.
-6. **A server for the robots. Ready to deploy.** [PHONES_SERVER.md](PHONES_SERVER.md) has the steps. It needs a Cloudflare account that only the maintainer can make. Once the proof works, launch one just for this course, so it is separate from Atelier 1. Cloudflare's daily limit covers a whole account, so it needs its own account to have its own allowance. Do this before step 7.
+6. **A server for the robots. Done, 2026-12-29.** `ur-robot-share` is on the maintainer's Cloudflare account, beside Atelier 1's server, so the two share one daily allowance. [PHONES_SERVER.md](PHONES_SERVER.md) has the details.
 7. **Real arm.** Supervised, by you. Real arms stay refused in the code. Before that changes, the bridge must also refuse an arm on a server that has not confirmed it as the room's owner (`Room.proved`).
 
 Steps 1, 2 and one-person starters would suit Live Control (February 25). Taking turns and Together would suit an advanced topic in Unit 3 (from March 25).
@@ -130,10 +130,12 @@ Steps 1, 2 and one-person starters would suit Live Control (February 25). Taking
 ## Checked, and not checked
 
 - **A class.** 30 simulated phones in two rooms for 20 seconds, through the Atelier 1 server from this Mac's Wi-Fi. Each arm followed its own room only. Neither paused. Phone to screen was typically 33 ms, 99 in 100 under 61 ms, and 231 ms at worst. 3 late targets were dropped. That class would use about 25,000 requests an hour.
+- **The robots' server.** The same class through `ur-robot-share`, from this Mac's Wi-Fi. All checks passed and no target was late. Phone to screen was typically 33 ms, 99 in 100 under 174 ms, and 1.4 s at worst. The arms did not pause.
+- **A real phone.** The maintainer drove the fake robot with their own phone on 2026-12-29.
 - **The pages.** Every starter and the remote, in Chromium pretending to be a phone, with the bridge and the fake robot, on both the old and the new server and libraries.
 - **Timing.** 900 messages, 20 a second, through the Atelier 1 server from this Mac's Wi-Fi. All arrived. Typically 28 ms one way, 115 ms at worst. The longest gap was 136 ms, and the bridge pauses at 250 ms.
 - **Joining.** A Python program joined a local copy of the server, received a phone's message with its id, and was told when a phone left.
-- **Not checked.** Campus Wi-Fi, mobile data, real phones, and an arm's laptop using Ethernet to the arm and Wi-Fi to the internet at once.
+- **Not checked.** Campus Wi-Fi, mobile data, several real phones at once, and an arm's laptop using Ethernet to the arm and Wi-Fi to the internet at once.
 
 ## Free plan limits
 
@@ -149,7 +151,7 @@ Driving is cheap. Crowd pieces are not: two hours of the last row passes the dai
 
 ## Decisions for you
 
-1. **Which server?** Decided: the Atelier 1 server for testing, then one for the robots. Still open: which Cloudflare account it goes on.
+1. **Which server?** Decided: the Atelier 1 server for testing, then one for the robots. It is on the same Cloudflare account, chosen by the maintainer.
 2. **Who hands out turns on a real arm?** I suggest the person at the window, every time.
 3. **Who clears a phone's stop?** I suggest only the window. Laptop sketches can still clear their own.
 4. **Can phones be used away from the room?** The link works from anywhere. I suggest leaving that open for the fake robot and URSim, and relying on the person at the window for the arm.

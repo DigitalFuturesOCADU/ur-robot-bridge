@@ -16,6 +16,7 @@ It is being built for the Human-Robot Collaboration course in the Digital Future
 - **Target following.** Stream positions and the arm follows them live, clamped to a workspace box, filtered and speed-limited.
 - **Clip recording and playback.** Hand-guide the arm in freedrive, save the motion by name, and trigger it from any tool.
 - **Touch events (planned).** The wrist force sensor turned into simple push, tap, and lean messages. Not built yet, since it can only be tested on the arm.
+- **Phones and tablets.** Scan a code in the window and move the arm from a phone, alone, in turns or as a group. For now with the fake robot and URSim only. The [Phones page](https://digitalfuturesocadu.github.io/ur-robot-bridge/phones.html) has the starters.
 - **State out.** Tool position and status stream back to your sketch.
 - **Simulator first.** Point it at URSim while you develop, then at the real arm for a supervised run.
 

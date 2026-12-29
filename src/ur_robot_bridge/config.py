@@ -38,9 +38,9 @@ COURSE_DEFAULTS = {
     "max_look_turn": 90.0,  # deg, set by the maintainer so the arm can point sideways at people
 }
 
-# Where phones meet the bridge, and the page the window's code opens. PHONE_SERVER
-# is Atelier 1's for now. docs/PHONES_SERVER.md says how to give the robots their own.
-PHONE_SERVER = "https://p5-phone-share.npuckett.workers.dev"
+# Where phones meet the bridge, and the page the window's code opens. docs/PHONES_SERVER.md
+# says how the server is deployed.
+PHONE_SERVER = "https://ur-robot-share.npuckett.workers.dev"
 PHONE_PAGE = "https://digitalfuturesocadu.github.io/ur-robot-bridge/remote/"
 
 # What each limit's file unit is worth in the code's units.

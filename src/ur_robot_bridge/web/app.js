@@ -269,6 +269,88 @@ function renderArea(w) {
     : `Smaller than the full box, which runs from [${cmList(full.min)}] to [${cmList(full.max)}] cm.`);
 }
 
+// Phones. Everything here goes through pywebview, like Resume, so no page or
+// program can let phones in or give itself a turn.
+let phones = null;
+let phonesPageTouched = false;
+async function phoneCall(name, ...args) {
+  const api = window.pywebview && window.pywebview.api;
+  if (!api || !api[name]) {
+    setText("control-reply", "Phones are managed only in the bridge's own window.");
+    return null;
+  }
+  const r = await api[name](...args);
+  setText("control-reply", r.status);
+  return r;
+}
+document.querySelectorAll("[data-listen]").forEach((b) =>
+  b.addEventListener("click", () => phoneCall("listen_to", b.dataset.listen)));
+$("phones-open").addEventListener("click", () => phoneCall("phones_open"));
+$("phones-close").addEventListener("click", () => phoneCall("phones_close"));
+$("phones-first").addEventListener("change", (e) => phoneCall("phones_first_touch", e.target.checked));
+$("phones-copy").addEventListener("click", async () => {
+  await copyText(phones.link);
+  setText("control-reply", "Link copied");
+});
+$("phones-page").addEventListener("input", () => { phonesPageTouched = true; });
+async function setPhonesPage() {
+  const r = await phoneCall("phones_page", $("phones-page").value);
+  if (r && r.ok) phonesPageTouched = false;
+}
+$("phones-page-set").addEventListener("click", setPhonesPage);
+$("phones-page").addEventListener("keydown", (e) => { if (e.key === "Enter") setPhonesPage(); });
+
+function drawCode(link) {
+  const box = $("phones-qr");
+  if (box.dataset.link === (link || "")) return;
+  box.dataset.link = link || "";
+  if (!link) return box.replaceChildren();
+  const code = qrcode(0, "M");
+  code.addData(link);
+  code.make();
+  box.innerHTML = code.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+}
+
+function phoneRow(m) {
+  const row = document.createElement("tr");
+  const name = Object.assign(document.createElement("td"), { textContent: m.name });
+  const what = Object.assign(document.createElement("td"), { textContent: m.driving ? "Driving" : m.asking ? "Asks for a turn" : "" });
+  const act = document.createElement("td");
+  const button = Object.assign(document.createElement("button"), { type: "button", className: "action", textContent: m.driving ? "Take back" : "Give turn" });
+  button.addEventListener("click", () => (m.driving ? phoneCall("phones_take_back") : phoneCall("phones_give", m.id)));
+  act.append(button);
+  row.append(name, what, act);
+  return row;
+}
+
+function renderPhones(s) {
+  phones = s.server && s.server.phones;
+  $("phones-card").hidden = !phones;
+  if (!phones) return;
+  document.querySelectorAll("[data-listen]").forEach((b) => {
+    b.classList.toggle("on", b.dataset.listen === s.listening);
+    b.disabled = b.dataset.listen === "phones" && !phones.open;
+  });
+  $("phones-closed").hidden = phones.open;
+  $("phones-room").hidden = !phones.open;
+  if (!phonesPageTouched && document.activeElement !== $("phones-page")) $("phones-page").value = phones.page;
+  if (!phones.open) return drawCode(null);
+  drawCode(phones.connected ? phones.link : null);
+  $("phones-copy").disabled = !phones.link;
+  setText("phones-name", phones.short);
+  setText("phones-link", !phones.connected ? "Connecting to the phone server" : phones.link ? "" : "Set the page the code opens, below.");
+  const driver = phones.members.find((m) => m.driving);
+  setText("phones-driver", s.listening !== "phones" ? "Phones are ignored while the bridge listens to this laptop."
+    : driver ? `${driver.name} is driving.` : "Nobody is driving.");
+  if (document.activeElement !== $("phones-first")) $("phones-first").checked = phones.first_touch;
+  $("phones-empty").hidden = phones.members.length > 0;
+  const list = $("phones-list"), key = JSON.stringify(phones.members);
+  if (list.dataset.key !== key) {
+    list.dataset.key = key;
+    list.replaceChildren(...phones.members.map(phoneRow));
+  }
+}
+
 // Looking: the look axis and the held object's length.
 let lookAxis = null;
 let lookLengthTouched = false;
@@ -310,7 +392,7 @@ function renderRecent(s) {
     const age = Object.assign(document.createElement("td"), { textContent: r.age < 1 ? "now" : `${Math.round(r.age)} s` });
     const msg = Object.assign(document.createElement("td"), { className: "mono msg", textContent: `${r.address} ${r.args.join(" ")}` });
     if (r.count > 1) msg.append(Object.assign(document.createElement("span"), { className: "muted", textContent: `  ×${r.count}` }));
-    if (r.source === "window") msg.append(Object.assign(document.createElement("span"), { className: "from", textContent: "window" }));
+    if (r.source !== "sender") msg.append(Object.assign(document.createElement("span"), { className: "from", textContent: r.source }));
     const what = Object.assign(document.createElement("td"), { textContent: r.result });
     tr.append(age, msg, what);
     return tr;
@@ -462,6 +544,7 @@ function render(s) {
   renderClips(s);
   renderGripper(s);
   renderLook(s);
+  renderPhones(s);
   renderRecent(s);
   if (!tryFilled && s.position) fillTryFromTool();
 

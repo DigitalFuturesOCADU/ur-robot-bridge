@@ -77,6 +77,9 @@ STALL_HOLD_S = 0.5
 WRIST3_WARN_DEG = 180.0
 
 
+LISTEN = {"laptop": "this laptop", "phones": "phones"}
+
+
 class Bridge:
     def __init__(
         self,
@@ -116,9 +119,14 @@ class Bridge:
         self._stream_held_until = float("-inf")
         self._status = _StatusTracker(clock)
         self.messages_in = 0
+        self.listening = "laptop"  # or "phones"
         self.message_errors = 0
 
     # Lifecycle
+
+    @property
+    def is_fake(self) -> bool:
+        return self._driver.__class__.__name__ == "FakeDriver"
 
     def start(self, *, run_loop: bool = True) -> None:
         """Connect to the robot and start the servo loop."""
@@ -169,7 +177,8 @@ class Bridge:
         """Act on one incoming message. Returns a reply for the sender, or None.
 
         Each message and what happened to it is kept for the window's list of
-        recent messages. source is "sender" or "window".
+        recent messages. source is "sender" for a program on this laptop,
+        "phone" for the room, or "window".
         """
         self.messages_in += 1
         try:
@@ -179,7 +188,7 @@ class Bridge:
             reply = status_message(f"Error: {e}")
             self._note(msg, str(reply.args[0]), source)
             return reply
-        reply, result = self._dispatch(cmd)
+        reply, result = self._dispatch(cmd, source)
         if result is None:
             result = str(reply.args[0]) if reply is not None else "Done"
         self._note(msg, result, source)
@@ -196,9 +205,13 @@ class Bridge:
                 return
             self._recent.append({"address": msg.address, "args": args, "result": result, "t": now, "count": 1, "source": source})
 
-    def _dispatch(self, cmd) -> tuple[Message | None, str | None]:
+    def _dispatch(self, cmd, source: str) -> tuple[Message | None, str | None]:
         """Act on a parsed message. Returns the reply and, when it differs, what happened."""
         with self._lock:
+            # Checked under the lock, so nothing slips through as the switch is thrown.
+            if not self._listening_to(source) and not isinstance(cmd, (Stop, WorkspaceQuery)):
+                text = f"Ignored: listening to {LISTEN[self.listening]}"
+                return (None if isinstance(cmd, (Target, Look)) else status_message(text)), text
             match cmd:
                 case Target(point, angles):
                     if self._stream_held():
@@ -265,6 +278,32 @@ class Bridge:
     def stop(self, reason: str = "Stop button") -> None:
         with self._lock:
             self._stop_all(reason)
+
+    def listen_to(self, who: str) -> str:
+        """Choose who the bridge listens to, "laptop" or "phones". From the window.
+        The other side's messages are ignored, except /stop. The arm stops first."""
+        if who not in LISTEN:
+            raise ValueError(f"listen to one of {', '.join(LISTEN)}")
+        with self._lock:
+            if who != self.listening:
+                self.listening = who
+                self.halt(f"Listening to {LISTEN[who]}")
+        return f"Listening to {LISTEN[who]}"
+
+    def _listening_to(self, source: str) -> bool:
+        return source == "window" or (source == "phone") == (self.listening == "phones")
+
+    def halt(self, reason: str) -> None:
+        """Stop whatever is moving the arm or gripper, without latching.
+        For a sender that went away. The next message can move the arm again."""
+        with self._lock:
+            if self.follow.state.moving:
+                self.follow.pause(reason)
+            if self.player.active:
+                self.player.stop(reason)
+            if self.gripper is not None:
+                self.gripper.hold()
+            self._event(reason)
 
     def _stop_all(self, reason: str, *, by_sender: bool = False) -> None:
         """Stop and latch, whatever is moving the arm. Freedrive ends too.
@@ -561,7 +600,7 @@ class Bridge:
                     "name": self.config.robot.name,
                     "target": self.config.robot.target,
                     "address": self.config.robot.address,
-                    "fake": self._driver.__class__.__name__ == "FakeDriver",
+                    "fake": self.is_fake,
                     "connected": robot.connected,
                     "robot_mode": robot.robot_mode,
                     "safety_status": robot.safety_status,
@@ -569,6 +608,7 @@ class Bridge:
                     "speed_fraction": round(robot.speed_fraction, 3),
                 },
                 "mode": self.mode,
+                "listening": self.listening,
                 "status_text": self._status_text(),
                 "busy": self.follow.state in (FollowState.APPROACH, FollowState.MOVE) or self.player.active,
                 "move": self._move_info(),

@@ -65,6 +65,42 @@
       <p class="hint">Numbers are centimetres in the robot base frame. Those along the table are x and y, and the bold ones are the box. Drag to turn, scroll to zoom in on the box, double-click to reset. Dashed lines drop to the table to show height.</p>
     </section>
 
+    <section class="card wide" id="phones-card" hidden>
+      <div class="view-head">
+        <h2>Phones</h2>
+        <div class="segmented" role="group" aria-label="Listen to">
+          <button type="button" data-listen="laptop">Listen to this laptop</button>
+          <button type="button" data-listen="phones">Listen to phones</button>
+        </div>
+      </div>
+      <div id="phones-closed">
+        <p class="hint">Makes a new room and a code to scan. An old code never works again.</p>
+        <div class="clip-row"><button id="phones-open" type="button" class="action primary">Let phones in</button></div>
+      </div>
+      <div id="phones-room" class="phones-room" hidden>
+        <div>
+          <div id="phones-qr" class="qr" role="img" aria-label="Code that opens the page and joins this robot"></div>
+          <button id="phones-copy" type="button" class="action">Copy link</button>
+        </div>
+        <div>
+          <p><strong id="phones-name" class="mono"></strong> <span id="phones-link" class="muted"></span></p>
+          <p id="phones-driver"></p>
+          <table class="clips">
+            <tbody id="phones-list"></tbody>
+          </table>
+          <p id="phones-empty" class="hint">Nobody has joined yet.</p>
+          <label class="check"><input id="phones-first" type="checkbox"> The first to touch drives</label>
+          <p class="hint">When this is off, only this window gives turns. Anyone in the room can stop the arm.</p>
+          <div class="clip-row"><button id="phones-close" type="button" class="action">Close to phones</button></div>
+        </div>
+      </div>
+      <label for="phones-page">Page the code opens</label>
+      <div class="clip-row">
+        <input id="phones-page" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://">
+        <button id="phones-page-set" type="button" class="action">Set</button>
+      </div>
+    </section>
+
     <section class="card" id="try-card">
       <h2>Try a point</h2>
       <p class="hint">Send one <span class="mono">/move</span> from here, as a sketch would. Centimetres in the robot base frame, yaw in degrees.</p>
@@ -272,6 +308,7 @@
     Closing this window stops the arm and quits the bridge.
   </footer>
 
+  <script src="/ui/qrcode.js"></script>
   <script src="/ui/gripper3d.js"></script>
   <script src="/ui/view3d.js"></script>
   <script src="/ui/app.js"></script>

@@ -144,6 +144,12 @@ table.clips tr.playing td { color: var(--busy); font-weight: 600; }
 #try-message { margin: 8px 0; padding: 6px 8px; border: 1px dashed var(--line); border-radius: 6px; overflow-wrap: anywhere; }
 
 /* Working area */
+.phones-room { display: grid; grid-template-columns: 220px 1fr; gap: 20px; margin-bottom: 10px; }
+.phones-room p { margin-bottom: 6px; }
+.qr { width: 220px; height: 220px; background: #fff; margin-bottom: 8px; }
+.qr svg { display: block; width: 100%; height: 100%; }
+#phones-page { flex: 1; min-width: 200px; }
+@media (max-width: 620px) { .phones-room { grid-template-columns: 1fr; } }
 .area-grid { display: grid; grid-template-columns: auto repeat(3, 1fr); gap: 4px 6px; align-items: center; margin: 6px 0; }
 .area-grid input { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); min-width: 0; }
 

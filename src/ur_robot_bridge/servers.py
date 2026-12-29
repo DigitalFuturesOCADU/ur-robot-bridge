@@ -37,6 +37,7 @@ from .config import Config
 from .driver.base import DriverError
 from .limits import MotionRefused
 from .messages import MAX_JSON_BYTES, Message, MessageError, from_json, status_message, to_json, workspace_message
+from .phones import PhoneSettings, Phones
 
 log = logging.getLogger(__name__)
 
@@ -82,8 +83,10 @@ def control_allowed(origin: str | None, header: str | None, http_port: int) -> b
 
 
 class Servers:
-    def __init__(self, bridge: Bridge, config: Config, on_exit: Callable[[], None] | None = None) -> None:
-        """on_exit is called when /api/shutdown asks the bridge to quit."""
+    def __init__(self, bridge: Bridge, config: Config, on_exit: Callable[[], None] | None = None, phones: PhoneSettings | None = None) -> None:
+        """on_exit is called when /api/shutdown asks the bridge to quit. phones
+        makes it possible to let phones in, which starts closed."""
+        self.phones = Phones(bridge, phones) if phones else None
         self._bridge = bridge
         self._cfg = config
         self._on_exit = on_exit
@@ -136,8 +139,12 @@ class Servers:
             raise
         self._osc_out = SimpleUDPClient(bind, ports.osc_out)
         self._publisher = asyncio.create_task(self._publish())
+        if self.phones is not None:
+            self.phones.attach(asyncio.get_running_loop())
 
     async def stop(self) -> None:
+        if self.phones is not None:
+            await self.phones.close()
         if self._publisher is not None:
             self._publisher.cancel()
             try:
@@ -183,6 +190,7 @@ class Servers:
             "osc_in": p.osc_in,
             "osc_out": p.osc_out,
             "bind": self._cfg.network.bind,
+            "phones": self.phones.info() if self.phones is not None else None,
         }
         return web.json_response(snap, headers={"Cache-Control": "no-store"})
 
@@ -346,6 +354,8 @@ class Servers:
                     out.insert(1, grip)
                 for msg in out:
                     await self._broadcast(msg)
+                    if self.phones is not None:
+                        self.phones.publish(msg)
             except asyncio.CancelledError:
                 raise
             except Exception:

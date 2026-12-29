@@ -4,6 +4,7 @@
     ur-robot-bridge --config config/arm-a.toml --fake        # in-memory fake robot
     ur-robot-bridge --config config/arm-a.toml --no-window   # no status window, Ctrl+C to quit
     ur-robot-bridge                                          # the settings folder's arm.toml, else the fake robot
+    ur-robot-bridge --fake --phones https://SERVER           # let a phone drive the fake robot, through a room
     ur-robot-bridge --status                                 # is a bridge running?
     ur-robot-bridge --stop                                   # stop the arm and quit a running bridge
 
@@ -29,6 +30,8 @@ from .config import ConfigError, PortsConfig, load_config
 from .driver.base import DriverError
 from .driver.fake import FakeDriver
 from .limits import MotionRefused
+from .phones import PhoneSettings, Phones, page_address
+from .room import RoomError, room_server
 from .servers import PortInUse, Servers
 
 log = logging.getLogger("ur_robot_bridge")
@@ -43,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", help="path to the arm's TOML config file")
     parser.add_argument("--fake", action="store_true", help="use the in-memory fake robot")
     parser.add_argument("--no-window", action="store_true", help="run without the status window")
+    parser.add_argument("--phones", metavar="SERVER", help="make it possible to let phones in, through this P5PhoneShare server (fake robot only, a trial)")
+    parser.add_argument("--phone-page", metavar="ADDRESS", default="", help="the page the window's code opens on a phone")
     parser.add_argument("--status", action="store_true", help="show whether a bridge is running, then exit")
     parser.add_argument("--stop", action="store_true", help="stop the arm and quit a running bridge, then exit")
     parser.add_argument("--verbose", action="store_true", help="log more detail")
@@ -62,10 +67,12 @@ def main(argv: list[str] | None = None) -> int:
 
     window = not args.no_window
     try:
+        phones = PhoneSettings(room_server(args.phones), page_address(args.phone_page)) if args.phones else None
         bridge, driver_name, config = _prepare(args)
-    except StartupError as e:
+    except (StartupError, RoomError) as e:
         return _fail(str(e), window)
-    return _run_window(bridge, config, driver_name) if window else _run_headless(bridge, config, driver_name)
+    run = _run_window if window else _run_headless
+    return run(bridge, config, driver_name, phones)
 
 
 # Starting
@@ -98,6 +105,8 @@ def _prepare(args) -> tuple[Bridge, str, object]:
         config = load_config(config_path)
     except ConfigError as e:
         raise StartupError(f"Config error: {e}") from None
+    if args.phones and not fake:  # before connecting to anything
+        raise StartupError("Phones only work with the fake robot for now. Add --fake.")
     for w in config.warnings:
         log.warning(w)
 
@@ -180,9 +189,9 @@ def _fail(message: str, window: bool) -> int:
 # Running without a window
 
 
-def _run_headless(bridge: Bridge, config, driver_name: str) -> int:
+def _run_headless(bridge: Bridge, config, driver_name: str, phones: PhoneSettings | None = None) -> int:
     try:
-        asyncio.run(_serve(bridge, config, driver_name, handle_signals=True))
+        asyncio.run(_serve(bridge, config, driver_name, handle_signals=True, phones=phones))
     except PortInUse as e:
         print(e.strerror, file=sys.stderr)
         return 1
@@ -199,11 +208,12 @@ async def _serve(
     driver_name: str,
     *,
     handle_signals: bool,
+    phones: PhoneSettings | None = None,
     on_exit: Callable[[], None] | None = None,
-    ready: Callable[[asyncio.AbstractEventLoop, asyncio.Event], None] | None = None,
+    ready: Callable[[asyncio.AbstractEventLoop, asyncio.Event, Servers], None] | None = None,
 ) -> None:
     done = asyncio.Event()
-    servers = Servers(bridge, config, on_exit=on_exit or done.set)
+    servers = Servers(bridge, config, on_exit=on_exit or done.set, phones=phones)
     await servers.start()
     p = config.ports
     log.info("Driving %s (%s)", config.robot.name, driver_name)
@@ -213,13 +223,15 @@ async def _serve(
     loop = asyncio.get_running_loop()
     if handle_signals:
         log.info("Press Ctrl+C to stop")
+        if servers.phones is not None:  # there is no window to press the button in
+            await servers.phones.open()
         for sig in (signal.SIGINT, signal.SIGTERM):
             try:
                 loop.add_signal_handler(sig, done.set)
             except (NotImplementedError, RuntimeError):
                 pass  # Windows: Ctrl+C arrives as KeyboardInterrupt
     if ready is not None:
-        ready(loop, done)
+        ready(loop, done, servers)
     try:
         await done.wait()
     finally:
@@ -247,22 +259,24 @@ def _shutdown(bridge: Bridge) -> None:
 class _ServerThread(threading.Thread):
     """Runs the servers on their own event loop, so the window can own the main thread."""
 
-    def __init__(self, bridge: Bridge, config, driver_name: str, on_exit: Callable[[], None]) -> None:
+    def __init__(self, bridge: Bridge, config, driver_name: str, on_exit: Callable[[], None], phones: PhoneSettings | None = None) -> None:
         super().__init__(name="servers", daemon=True)
         self._args = (bridge, config, driver_name)
         self._on_exit = on_exit
+        self._phones = phones
         self._loop: asyncio.AbstractEventLoop | None = None
         self._done: asyncio.Event | None = None
+        self.phones: Phones | None = None
         self.started = threading.Event()
         self.error: BaseException | None = None
 
     def run(self) -> None:
-        def ready(loop, done):
-            self._loop, self._done = loop, done
+        def ready(loop, done, servers):
+            self._loop, self._done, self.phones = loop, done, servers.phones
             self.started.set()
 
         try:
-            asyncio.run(_serve(*self._args, handle_signals=False, on_exit=self._on_exit, ready=ready))
+            asyncio.run(_serve(*self._args, handle_signals=False, on_exit=self._on_exit, ready=ready, phones=self._phones))
         except BaseException as e:  # reported to the main thread
             self.error = e
         finally:
@@ -274,7 +288,7 @@ class _ServerThread(threading.Thread):
         self.join(timeout=10)
 
 
-def _run_window(bridge: Bridge, config, driver_name: str) -> int:
+def _run_window(bridge: Bridge, config, driver_name: str, phones: PhoneSettings | None = None) -> int:
     import webview
 
     holder: dict[str, object] = {}
@@ -303,7 +317,7 @@ def _run_window(bridge: Bridge, config, driver_name: str) -> int:
         bridge.stop(reason)
         threading.Thread(target=run, name="close-window", daemon=True).start()
 
-    servers = _ServerThread(bridge, config, driver_name, on_exit=close_window)
+    servers = _ServerThread(bridge, config, driver_name, on_exit=close_window, phones=phones)
     servers.start()
     servers.started.wait(timeout=15)
     if servers.error is not None or not servers.is_alive():
@@ -317,7 +331,7 @@ def _run_window(bridge: Bridge, config, driver_name: str) -> int:
     win = webview.create_window(
         title,
         f"http://127.0.0.1:{config.ports.http}/",
-        js_api=WindowApi(bridge),  # Resume lives here, not on HTTP
+        js_api=WindowApi(bridge, servers.phones),  # Resume lives here, not on HTTP
         width=980,
         height=860,
         min_size=(520, 600),

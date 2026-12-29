@@ -1,6 +1,6 @@
 ---
 name: ur-robot-bridge
-description: Write, change, test or debug programs that move a Universal Robots UR10e arm through the UR Robot Bridge app, from p5.js, Processing, TouchDesigner, Unity, Blender, Python, three.js, Max, openFrameworks, Arduino or anything else that sends OSC or WebSocket messages. Use it whenever a project mentions UR Robot Bridge, the robot arm or the UR10e, sends /move, /target, /look, /pose or /gripper, or talks to localhost port 8765 or 9000, and when someone wants a sketch, sensor, camera or sound to drive the arm, even if they never name the bridge.
+description: Write, change, test or debug programs that move a Universal Robots UR10e arm through the UR Robot Bridge app, from p5.js, Processing, TouchDesigner, Unity, Blender, Python, three.js, Max, openFrameworks, Arduino or anything else that sends OSC or WebSocket messages, or from a page for phones and tablets with p5-phone or three-phone. Use it whenever a project mentions UR Robot Bridge, the robot arm or the UR10e, sends /move, /target, /look, /pose or /gripper, talks to localhost port 8765 or 9000, or loads phone-robot.js or calls robotSetup() or robotTarget(), and when someone wants a sketch, sensor, camera or sound to drive the arm, even if they never name the bridge.
 ---
 
 # UR Robot Bridge
@@ -9,10 +9,12 @@ You are helping a student make a program that moves a real robot arm. Most are a
 
 **Read [references/messages.md](references/messages.md) before you write any code.** It has the rules, coordinates, messages and connection details. Do not write messages from memory: units, address names and rates are easy to get wrong, and the arm acts on what it is sent.
 
+**For a page that runs on phones or tablets, read [references/phones.md](references/phones.md) instead.** Phones do not reach the bridge at localhost. They join a room it opens, through `phone-robot.js`, and the messages stay inside that file. Start from a phone starter at https://digitalfuturesocadu.github.io/ur-robot-bridge/phones.html. The rest of this page still applies: the finger on the screen takes the place of Drive, and `scripts/check_behaviour.py` watches phones too.
+
 ## What only a person does
 
 - **Running on the real arm.** You write and test against the fake robot. Never turn Drive on, start a program that drives, or send a message that moves the arm unless the check below has just said the fake robot is running.
-- **Opening the bridge.** Ask the student to open it. On a lab laptop, opening it connects to the arm.
+- **Opening the bridge**, and letting phones in. Ask the student to do it. On a lab laptop, opening the bridge connects to the arm.
 - **Clearing a stop** made at the window or by the robot.
 - **Changing limits.** If the box, speed or step limit is in the way, say which one and stop there. Do not work around it, for example by splitting a refused jump into quick small steps.
 

@@ -128,6 +128,11 @@ class Bridge:
     def is_fake(self) -> bool:
         return self._driver.__class__.__name__ == "FakeDriver"
 
+    @property
+    def robot_kind(self) -> str:
+        """"fake", "sim" for URSim on this computer, or "real", which is anything else."""
+        return "fake" if self.is_fake else "sim" if self.config.robot.is_local_sim else "real"
+
     def start(self, *, run_loop: bool = True) -> None:
         """Connect to the robot and start the servo loop."""
         with self._lock:

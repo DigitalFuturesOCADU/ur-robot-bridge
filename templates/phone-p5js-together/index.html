@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Drive the robot together: a phone</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@2.2.3/lib/p5.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/p5-phone@1.16.1/dist/p5-phone.min.js"></script>
+  <script src="phone-robot.js"></script>
+  <style>
+    body { margin: 0; overflow: hidden; background: #fff; }
+    canvas { display: block; }
+    #to-screen { position: fixed; z-index: 1000000; top: 24px; right: 16px; padding: 12px 16px; color: #fff; background: #000; font: 600 15px system-ui, sans-serif; }
+  </style>
+</head>
+<body>
+  <a id="to-screen" hidden>Open the screen here instead</a>
+  <script src="sketch.js"></script>
+</body>
+</html>

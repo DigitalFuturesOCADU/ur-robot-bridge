@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Remote: UR Robot Bridge</title>
+  <link rel="icon" href="../assets/img/icon.png">
+  <script src="https://cdn.jsdelivr.net/npm/p5@2.2.3/lib/p5.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/p5-phone@1.16.1/dist/p5-phone.min.js"></script>
+  <script src="phone-robot.js"></script>
+  <style>
+    body { margin: 0; overflow: hidden; background: #fff; color: #000; }
+    canvas { display: block; }
+    #fingers { position: fixed; z-index: 1; left: 16px; right: 16px; bottom: 136px; display: flex; gap: 8px; }
+    #fingers[hidden] { display: none; }
+    #fingers button { flex: 1; height: 48px; border: 2px solid #000; border-radius: 0; color: #000; background: #fff; font: 600 17px system-ui, sans-serif; }
+    #no-room { position: fixed; top: 128px; left: 16px; right: 16px; max-width: 34em; font: 17px/1.5 system-ui, sans-serif; }
+    #no-room a { color: #000; }
+  </style>
+</head>
+<body>
+  <div id="no-room" hidden>
+    <p>This page is a remote for a robot arm. It joins the robot whose code you scan. Codes are in the window of UR Robot Bridge, after someone there presses <strong>Let phones in</strong>.</p>
+    <p><a href="../phones.html">How phones work with the bridge</a></p>
+  </div>
+  <div id="fingers" hidden>
+    <button id="open" type="button">Open gripper</button>
+    <button id="close" type="button">Close gripper</button>
+  </div>
+  <script src="sketch.js"></script>
+</body>
+</html>

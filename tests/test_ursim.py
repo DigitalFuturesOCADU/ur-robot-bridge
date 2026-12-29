@@ -10,10 +10,12 @@ is not running with brakes released.
 
 from __future__ import annotations
 
+import asyncio
 import math
 import socket
 import time
 
+import aiohttp
 import pytest
 
 from ur_robot_bridge import kinematics
@@ -21,6 +23,11 @@ from ur_robot_bridge.bridge import Bridge
 from ur_robot_bridge.clearance import TABLE_CLEARANCE
 from ur_robot_bridge.driver.ur import URDriver
 from ur_robot_bridge.messages import Message
+from ur_robot_bridge.phones import PhoneSettings
+from ur_robot_bridge.servers import Servers
+
+from .test_room import Phone, StandInServer, until
+from .test_servers import make_config_with_free_ports
 
 pytestmark = pytest.mark.ursim
 
@@ -476,3 +483,38 @@ def test_gripper_urcap_answers_without_a_gripper(config):
         assert reply.args[0].startswith("Gripper not ready: No gripper answers")
     finally:
         b.shutdown()
+
+
+def test_a_phone_drives_ursim_through_a_room_and_the_arm_stops_when_it_leaves():
+    async def go():
+        config = make_config_with_free_ports()
+        bridge = Bridge(config, URDriver(HOST))
+        assert bridge.robot_kind == "sim"
+        async with StandInServer() as server, aiohttp.ClientSession() as session:
+            servers = Servers(bridge, config, phones=PhoneSettings(server.url))
+            await asyncio.to_thread(bridge.start)
+            await servers.start()
+            try:
+                await servers.phones.open()
+                room = servers.phones.room
+                await until(lambda: room.connected)
+                assert server.robot["kind"] == "sim"
+                ana = await Phone(session, room._url(), "Ana").join()
+                x, y, z = (v * 100 for v in _pose(bridge)[:3])
+                goal = x + (4 if x < 0 else -4)
+                await ana.hold([goal, y, z], 4.0)
+                assert _pose(bridge)[0] * 100 == pytest.approx(goal, abs=0.5)
+                await ana.send("/move", x, y, z)  # goes on without a stream
+                await until(lambda: bridge.mode == "move")
+                await ana.leave()
+                await until(lambda: bridge.mode == "paused")
+                await asyncio.sleep(0.5)
+                still = _pose(bridge)[:3]
+                await asyncio.sleep(0.5)
+                assert math.dist(still, _pose(bridge)[:3]) < 1e-4
+                assert not bridge.gate.latched
+            finally:
+                await servers.stop()
+                await asyncio.to_thread(bridge.shutdown)
+
+    asyncio.run(go())

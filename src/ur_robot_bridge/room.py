@@ -1,11 +1,11 @@
-"""A room that phones join to drive the fake robot. A trial, see docs/PHONES_PLAN.md.
+"""A room that phones join to drive the fake robot or URSim. See docs/PHONES_PLAN.md.
 
 The bridge joins the room as one more member, over an outgoing WebSocket, so
 it opens no port. The server is P5PhoneShare, from the p5-phone repository.
 Each run makes a new room, named after a secret key that only this bridge has.
 A server that knows room owners shows every phone which member holds the key,
 so no page can pose as the robot. It also chooses every member's id. An older
-server does neither. Either way, a room opens only for the fake robot for now.
+server does neither. A room never opens for a real arm, see check_kind.
 
 One member drives at a time, see seat.py. Anyone in the room can stop. Phone
 messages go through Bridge.handle, as every sender's do, so the same limits and
@@ -51,6 +51,8 @@ DRIVES = frozenset({
     "/gripper", "/gripper/open", "/gripper/close",
 })  # fmt: skip
 
+NOT_ARMS = "Phones work with the fake robot and URSim for now, not with an arm"
+
 WORDS = (
     "amber", "birch", "canyon", "cedar", "comet", "coral", "delta", "ember", "fern", "flint",
     "garnet", "hazel", "iris", "jade", "kayak", "lagoon", "maple", "meadow", "opal", "orbit",
@@ -93,6 +95,12 @@ def short_name(room: str) -> str:
     return f"{word}-{tag[:4]}"
 
 
+def check_kind(bridge: Bridge) -> None:
+    """Phones may drive the fake robot, or URSim on this computer. The maintainer decides about arms."""
+    if bridge.robot_kind not in ("fake", "sim"):
+        raise RoomError(NOT_ARMS)
+
+
 class Arrivals:
     """Tells late messages from one phone.
 
@@ -122,8 +130,7 @@ class Arrivals:
 
 class Room:
     def __init__(self, bridge: Bridge, server: str, *, clock: Callable[[], float] = time.monotonic) -> None:
-        if not bridge.is_fake:
-            raise RoomError("Phones only work with the fake robot for now")
+        check_kind(bridge)
         self._bridge = bridge
         self._server = room_server(server)
         self._clock = clock
@@ -229,7 +236,7 @@ class Room:
         await ws.send_json({
             "type": "hello", "v": PROTOCOL, "app": APP, "room": self.name, "shared": {}, "quiet": True,
             "owner": self._key,
-            "me": {"role": "robot", "name": name, "short": short_name(self.name), "kind": "fake", **self._told},
+            "me": {"role": "robot", "name": name, "short": short_name(self.name), "kind": self._bridge.robot_kind, **self._told},
         })  # fmt: skip
         sender = asyncio.create_task(self._send(ws))
         try:

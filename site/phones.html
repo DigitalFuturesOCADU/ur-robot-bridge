@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phones: UR Robot Bridge</title>
+<link rel="icon" href="assets/img/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-page="phones">
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="index.html">UR Robot Bridge</a>
+    <button class="menu-button" type="button" aria-expanded="false">Menu</button>
+    <nav aria-label="Site">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="simulator.html">Simulator</a>
+      <a href="using.html">Using the bridge</a>
+      <a href="messages.html">Messages</a>
+      <a href="examples.html">Examples</a>
+      <a href="make.html">Make your own</a>
+      <a href="phones.html" aria-current="page">Phones</a>
+      <a href="how-it-works.html">How it works</a>
+      <a href="animaquina.html">Animaquina</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+<nav class="toc"></nav>
+<main>
+<header class="hero">
+  <h1>Phones</h1>
+  <p class="lede">Phones and tablets can move the robot. Scan the code in the bridge's window, tap to join, and hold a finger on the screen.</p>
+</header>
+
+<figure class="framed">
+  <img src="assets/img/phones-window.png" alt="The Phones section of the bridge window: a code to scan, the room's short name, and three people in the room. One is driving, one asks for a turn.">
+</figure>
+
+<section>
+  <h2 id="start">Try it</h2>
+  <ol>
+    <li>Open UR Robot Bridge. On your own laptop it runs a fake robot. The laptop and the phones need the internet, and can be on different networks.</li>
+    <li>In <span class="ui">Phones</span>, press <span class="ui">Let phones in</span>.</li>
+    <li>Scan the code with a phone. It opens a ready-made remote. Tap to join.</li>
+    <li>Hold a finger on the pad, and the tool follows. The strip beside it changes the height. Lift the finger and the arm pauses.</li>
+    <li>Press <span class="ui">Close to phones</span> when you finish.</li>
+  </ol>
+  <p>For now phones work with the fake robot and with <a href="simulator.html">the simulator</a>, not with an arm. They came after version 0.1.0, so if your window has no Phones section, update the app.</p>
+</section>
+
+<section>
+  <h2 id="rooms">Which robot am I moving?</h2>
+  <p>Every running bridge has its own <strong>room</strong>, and the code leads to that room only. Two robots in one classroom, or ten people with simulators, are separate rooms, and a phone is in one of them.</p>
+  <ul>
+    <li>The top of the phone's screen shows the robot's name, whether it is a fake robot or a simulator, and a short room name such as <code>comet-33vf</code>. The window shows the same short name.</li>
+    <li>Each time phones are let in, the room is new. Yesterday's code reaches nobody.</li>
+    <li>A page opened without a code has no robot. It never picks one for you.</li>
+  </ul>
+</section>
+
+<section>
+  <h2 id="driving">Who drives</h2>
+  <p>Many phones can be in the room, and one drives at a time. The bridge ignores the others' movements, so two people cannot pull the arm between them.</p>
+  <ul>
+    <li><strong>The first to touch drives.</strong> When they have been quiet for 10 seconds, someone else can start.</li>
+    <li><strong>Or you hand out turns.</strong> Turn off <span class="ui">The first to touch drives</span>. People press Ask for a turn on their phone, and you press <span class="ui">Give turn</span> in the window.</li>
+    <li><strong>Anyone can stop.</strong> Every phone has a Stop button. Only the window clears that stop, with Resume.</li>
+    <li>If the driver's phone locks, leaves or loses its connection, the arm stops.</li>
+    <li><span class="ui">Listen to this laptop</span> and <span class="ui">Listen to phones</span> choose between sketches on the laptop and the phones. The bridge ignores the other, except for Stop.</li>
+  </ul>
+</section>
+
+<section>
+  <h2 id="starters">Make your own</h2>
+  <p>Each starter is a finished web page. Change the function named in the last column.</p>
+  <div class="table-wrap"><table>
+    <tr><th>What people do</th><th>Download</th><th>With</th><th>Your function</th></tr>
+    <tr><td>One person. One phone drives</td><td><a href="downloads/starter-phone-p5js-one.zip">starter-phone-p5js-one.zip</a></td><td>p5.js</td><td><code>nextTarget()</code> in <code>sketch.js</code></td></tr>
+    <tr><td>Taking turns. One drives, the others point and ask for a turn</td><td><a href="downloads/starter-phone-p5js-turns.zip">starter-phone-p5js-turns.zip</a></td><td>p5.js</td><td><code>nextTarget()</code> and <code>whileWaiting()</code> in <code>sketch.js</code></td></tr>
+    <tr><td>Together. Everyone moves it at once, and the arm goes to the average</td><td><a href="downloads/starter-phone-p5js-together.zip">starter-phone-p5js-together.zip</a></td><td>p5.js</td><td><code>combine()</code> in <code>screen.js</code></td></tr>
+    <tr><td>One person, in 3D. One phone drives in a 3D view of the working area</td><td><a href="downloads/starter-phone-threejs-one.zip">starter-phone-threejs-one.zip</a></td><td>three.js</td><td><code>nextTarget()</code> in <code>main.js</code></td></tr>
+    <tr><td>Together, in 3D. Each phone pulls the arm in one direction</td><td><a href="downloads/starter-phone-threejs-together.zip">starter-phone-threejs-together.zip</a></td><td>three.js</td><td><code>combine()</code> in <code>screen.js</code></td></tr>
+  </table></div>
+  <p>They use <a href="https://github.com/npuckett/p5-phone">p5-phone</a> or <a href="https://github.com/npuckett/three-phone">three-phone</a> for the phone, and <code>phone-robot.js</code>, a file in each folder, for the robot. In p5.js the whole of it can be this short:</p>
+  <pre class="plain">let point = null;                        // where the tool should go, in cm
+
+function setup() {
+  createCanvas(windowWidth, windowHeight);
+  robotSetup({ name: 'Ana' });          // the robot comes from the scanned code
+  enableRobotTap('Tap to join');
+}
+
+function draw() {
+  background(255);
+  if (robotFinger &amp;&amp; robotMayDrive) {   // only while a finger is down
+    const goal = {
+      x: robotAcross(robotFinger.x / width),
+      y: robotDeep(robotFinger.y / height),
+      z: robotUp(0.5),
+    };
+    // start where the tool is, and glide 0.3 cm a frame
+    point = robotStep(point || robotState || goal, goal, 0.3);
+    robotTarget(point.x, point.y, point.z);
+  } else {
+    point = null;                        // the finger lifted, so the arm pauses
+  }
+}</pre>
+  <p>Positions are centimetres in the robot's base frame, as in every other message. <code>AGENTS.md</code> in the folder lists every function, and a coding agent reads it too.</p>
+
+  <h3 id="host">Put your page online</h3>
+  <ol>
+    <li>Put the folder on a web host that phones can open. GitHub Pages works.</li>
+    <li>In the bridge's window, paste the page's address under <span class="ui">Page the code opens</span> and press <span class="ui">Set</span>.</li>
+    <li>Let phones in, and scan.</li>
+  </ol>
+  <p>The p5.js editor does not work for this. Its pages do not pass the room on to the sketch.</p>
+
+  <h3 id="laptop">Try it without a phone</h3>
+  <p>Serve the folder on your laptop, for example with VS Code's Live Server, and set that address in the window. Press <span class="ui">Copy link</span> and open it in a browser on the same laptop. The mouse acts as a finger. Try it on a real phone before you show it to anyone.</p>
+</section>
+
+<section>
+  <h2 id="together">Moving it together</h2>
+  <p>The bridge never mixes people's movements. How a group shares an arm is the interesting part, so it stays in your code.</p>
+  <p>In the Together starters, each phone sends what it wants into the room and does not drive. One page, the screen, reads everyone's wishes, combines them, and drives with the result. Run the screen on a laptop: press <span class="ui">Copy link</span> in the window, open it, and choose <span class="ui">Open the screen here instead</span>. The average is only a start. Try a vote, the newest finger, the slowest, or one direction each.</p>
+</section>
+
+<section>
+  <h2 id="trouble">When something goes wrong</h2>
+  <div class="table-wrap"><table>
+    <tr><th>The phone says</th><th>What to do</th></tr>
+    <tr><td>Scan the code in the bridge's window</td><td>The page was opened without a code. Scan it.</td></tr>
+    <tr><td>The robot is not here</td><td>The code is old, or the bridge was closed. Scan the code in the window now.</td></tr>
+    <tr><td>Cannot reach the room</td><td>Check the phone's internet. If the window says it is connecting too, check the laptop's.</td></tr>
+    <tr><td>Someone is driving</td><td>Ask for a turn, or wait until they have been quiet for 10 seconds.</td></tr>
+    <tr><td>Turns are given at the bridge</td><td>Ask for a turn. The person at the window gives it.</td></tr>
+    <tr><td>Stopped</td><td>Someone pressed Stop. Press Resume in the window.</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <h2 id="limits">Limits</h2>
+  <ul>
+    <li>The working area, the speed cap and the pause when messages stop are the same as for a sketch on the laptop. Phones cannot change them.</li>
+    <li>The rooms run on a free server with a daily allowance for everyone together. One phone driving uses little. Thirty phones sending all the time use a lot, so the Together starters send 5 changes a second at most.</li>
+    <li>Do not put anything private in a room. Everyone in it can read it.</li>
+    <li>The bridge is not a safety system, and neither is a phone's Stop button.</li>
+  </ul>
+</section>
+</main>
+</div>
+
+<footer class="site-footer"><div class="inner">
+  UR Robot Bridge, for the Digital Futures program at OCAD University. Not a safety system.
+  Source and issues on <a href="https://github.com/DigitalFuturesOCADU/ur-robot-bridge">GitHub</a>.
+</div></footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

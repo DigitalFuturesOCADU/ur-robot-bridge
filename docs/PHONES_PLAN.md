@@ -1,6 +1,6 @@
 # Phones and tablets with the bridge: plan
 
-Draft, 2026-12-29. Steps 1 to 3 are built, for the fake robot only. Step 3 is not released, so the live server and the published libraries are still the old ones. Try them with [prototypes/phones](../prototypes/phones/). The rest is not. It covers the bridge, p5-phone, three-phone, and the Cloudflare server they share.
+2026-12-29. Steps 1 to 4 are built, for the fake robot and URSim. Steps 5 and 6 are ready and need the maintainer: real phones on campus, and a Cloudflare account. Step 7 is not started. The changes in step 3 are not released, so the live server and the published libraries are still the old ones. It covers the bridge, p5-phone, three-phone, and the Cloudflare server they share.
 
 ## The idea
 
@@ -56,9 +56,9 @@ function setup() {
 }
 
 function draw() {
-  background(robotDriving ? 255 : 200);
-  if (robotDriving && touches.length) {
-    robotTarget(robotAcross(mouseX / width), robotDeep(mouseY / height), 40);  // cm
+  background(255);
+  if (robotFinger && robotMayDrive) {   // only while a finger is down
+    robotTarget(robotAcross(robotFinger.x / width), robotDeep(robotFinger.y / height), 40);  // cm
   }
 }
 ```
@@ -66,12 +66,16 @@ function draw() {
 | Name | What it does |
 |---|---|
 | `robotConnected`, `robotName`, `robotKind` | Which robot this is. Kind is `fake`, `sim` or `real` |
-| `robotDriving`, `robotDriver`, `robotAsk()`, `robotGive()` | Who is driving, asking for a turn, giving it up |
+| `robotFinger` | Where the finger is, while one is down |
+| `robotDriving`, `robotMayDrive`, `robotDriver`, `robotAsk()`, `robotGive()` | Who is driving, asking for a turn, giving it up |
 | `robotState`, `robotStatus`, `robotArea` | Position, status text and working area, from the bridge |
 | `robotTarget()`, `robotMove()`, `robotGripper()`, `robotPose()`, `robotClip()` | The bridge's existing messages, with the same numbers |
 | `robotStop()` | Works for anyone in the room, not only the driver |
 | `robotAcross()`, `robotDeep()`, `robotUp()` | 0 to 1 mapped onto the working area |
+| `robotStep()` | Glides from one point to another, so a jump is not refused |
 | `shared`, `me`, `guests` | Unchanged from Share, for everything between the phones |
+
+The whole list is in [templates/_shared/phones.md](../templates/_shared/phones.md).
 
 A phone drives only while a finger is down. Lifting it ends the stream, and the arm pauses as it does today.
 
@@ -104,7 +108,7 @@ A phone drives only while a finger is down. Lifting it ends the stream, and the 
 - `room.py`: joins the room and passes messages in and state out. `phones.py` opens and closes it.
 - `seat.py`: who is driving. The This laptop / Phones switch is `Bridge.listen_to`.
 - A Phones section in the window: on and off, the QR code, who is in the room, who is driving, Give, Take back. The person at the window can paste their own page's address, and the code then opens that page.
-- `[phones]` in the config: the server's address, and whether phones may drive this arm.
+- `[phones]` in the config: whether the window offers phones, the server's address, and the page the code opens. Whether phones may drive an arm comes with step 7.
 
 **Starters**
 - A ready-made remote on the bridge's site. The QR opens it by default, so a phone works before anyone writes code.
@@ -113,18 +117,20 @@ A phone drives only while a finger is down. Lifting it ends the stream, and the 
 
 ## Order of work
 
-1. **Prove it. Built.** The bridge joins a room and one phone moves the fake robot. Uses the current server and unchanged libraries. The bridge refuses URSim and arms. Still to try with a real phone.
-2. **Driver and window. Built.** The switch, the driver, stops, late messages, and the Phones section with its code. Tests use a stand-in room and no network. The section shows only when the bridge is started with `--phones`, so nothing changes for students yet.
+1. **Prove it. Built.** The bridge joins a room and one phone moves the fake robot. Uses the current server and unchanged libraries. The bridge refuses arms. Still to try with a real phone.
+2. **Driver and window. Built.** The switch, the driver, stops, late messages, and the Phones section with its code. Tests use a stand-in room and no network.
 3. **Server and libraries. Built, not released.** Owner, ids, events to one member, on the branch `share-owner` of p5-phone and of three-phone. Checked on one Mac with old and new servers and libraries together. Left to do, by the maintainer: release both libraries and redeploy the server.
-4. **Starters and pages.** The remote, the starters, the site.
-5. **Rehearsal.** Two bridges and 30 fake phones at once, then real phones on campus Wi-Fi with the fake robot.
-6. **A server for the robots.** Once the proof works, launch one just for this course, so it is separate from Atelier 1. Cloudflare's daily limit covers a whole account, so it needs its own account to have its own allowance. Do this before step 7.
+4. **Starters and pages. Built.** The remote, five starters, the Phones page, the skill. They go online with the next push to `main`, and the bridge needs a new release for students to have the Phones section. They work with the server and libraries of today, and with the ones from step 3.
+5. **Rehearsal. Half done.** `scripts/rehearse_phones.py` runs two bridges and 30 simulated phones at once. It passed on this Mac, and through the Atelier 1 server from this Mac's Wi-Fi. Still to do: real phones on campus Wi-Fi with the fake robot. [PHONES_SERVER.md](PHONES_SERVER.md) has a list.
+6. **A server for the robots. Ready to deploy.** [PHONES_SERVER.md](PHONES_SERVER.md) has the steps. It needs a Cloudflare account that only the maintainer can make. Once the proof works, launch one just for this course, so it is separate from Atelier 1. Cloudflare's daily limit covers a whole account, so it needs its own account to have its own allowance. Do this before step 7.
 7. **Real arm.** Supervised, by you. Real arms stay refused in the code. Before that changes, the bridge must also refuse an arm on a server that has not confirmed it as the room's owner (`Room.proved`).
 
 Steps 1, 2 and one-person starters would suit Live Control (February 25). Taking turns and Together would suit an advanced topic in Unit 3 (from March 25).
 
 ## Checked, and not checked
 
+- **A class.** 30 simulated phones in two rooms for 20 seconds, through the Atelier 1 server from this Mac's Wi-Fi. Each arm followed its own room only. Neither paused. Phone to screen was typically 33 ms, 99 in 100 under 61 ms, and 231 ms at worst. 3 late targets were dropped. That class would use about 25,000 requests an hour.
+- **The pages.** Every starter and the remote, in Chromium pretending to be a phone, with the bridge and the fake robot, on both the old and the new server and libraries.
 - **Timing.** 900 messages, 20 a second, through the Atelier 1 server from this Mac's Wi-Fi. All arrived. Typically 28 ms one way, 115 ms at worst. The longest gap was 136 ms, and the bridge pauses at 250 ms.
 - **Joining.** A Python program joined a local copy of the server, received a phone's message with its id, and was told when a phone left.
 - **Not checked.** Campus Wi-Fi, mobile data, real phones, and an arm's laptop using Ethernet to the arm and Wi-Fi to the internet at once.

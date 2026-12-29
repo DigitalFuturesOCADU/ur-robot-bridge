@@ -38,6 +38,11 @@ COURSE_DEFAULTS = {
     "max_look_turn": 90.0,  # deg, set by the maintainer so the arm can point sideways at people
 }
 
+# Where phones meet the bridge, and the page the window's code opens. PHONE_SERVER
+# is Atelier 1's for now. docs/PHONES_SERVER.md says how to give the robots their own.
+PHONE_SERVER = "https://p5-phone-share.npuckett.workers.dev"
+PHONE_PAGE = "https://digitalfuturesocadu.github.io/ur-robot-bridge/remote/"
+
 # What each limit's file unit is worth in the code's units.
 LIMIT_SCALE = {
     "max_speed": units.CM,
@@ -88,6 +93,11 @@ class RobotConfig:
     def address(self) -> str:
         """The host the bridge will connect to, from `target`."""
         return self.host if self.target == "robot" else self.sim_host
+
+    @property
+    def is_local_sim(self) -> bool:
+        """URSim on this computer. A simulator's setting with another address could reach an arm."""
+        return self.target == "sim" and self.sim_host in LOOPBACK
 
 
 @dataclass(frozen=True)
@@ -177,6 +187,15 @@ class NetworkConfig:
 
 
 @dataclass(frozen=True)
+class PhonesConfig:
+    """Whether the window can let phones in. Nothing connects until someone presses the button."""
+
+    enabled: bool = True
+    server: str = PHONE_SERVER
+    page: str = PHONE_PAGE
+
+
+@dataclass(frozen=True)
 class ClipsConfig:
     folder: Path
     max_seconds: float = MAX_CLIP_SECONDS
@@ -203,6 +222,7 @@ class Config:
     clips: ClipsConfig = field(default_factory=lambda: ClipsConfig(Path(DEFAULT_CLIPS_FOLDER).expanduser()))
     gripper: GripperConfig = field(default_factory=GripperConfig)
     look: LookConfig = field(default_factory=LookConfig)
+    phones: PhonesConfig = field(default_factory=PhonesConfig)
     warnings: tuple[str, ...] = ()
 
 
@@ -224,7 +244,7 @@ def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> Config:
 
     A relative clips folder is taken from base_dir, the config file's folder.
     """
-    known = {"robot", "tool", "limits", "table", "filter", "servo", "ports", "network", "clips", "gripper", "look"}
+    known = {"robot", "tool", "limits", "table", "filter", "servo", "ports", "network", "clips", "gripper", "look", "phones"}
     _no_unknown("", data, known)
     for required in ("robot", "tool", "limits"):
         if required not in data:
@@ -241,6 +261,7 @@ def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> Config:
     clips = _clips(_table(data, "clips"), robot.name, base_dir or Path.cwd())
     gripper, gripper_warnings = _gripper(_table(data, "gripper"))
     look = _look(_table(data, "look"))
+    phones = _phones(_table(data, "phones"))
     warnings += gripper_warnings
     clearance = limits.box_min[2] - limits.table_z
     if clearance < TABLE_CLEARANCE_WARN:
@@ -248,7 +269,7 @@ def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> Config:
             f"The box floor is {units.cm_text(clearance)} above the table top. "
             "Check that the gripper clears the table."
         )
-    return Config(robot, tool, limits, work_table, filt, servo, ports, network, clips, gripper, look, tuple(warnings))
+    return Config(robot, tool, limits, work_table, filt, servo, ports, network, clips, gripper, look, phones, tuple(warnings))
 
 
 # Sections
@@ -416,6 +437,17 @@ def _network(t: dict[str, Any]) -> NetworkConfig:
         if not o.startswith(("http://", "https://")) or o.rstrip("/") != o or o.count("/") != 2:
             raise ConfigError(f'network.allowed_origins entry "{o}" must look like "https://example.org"')
     return NetworkConfig(bind, tuple(origins))
+
+
+def _phones(t: dict[str, Any]) -> PhonesConfig:
+    """The addresses are checked by phones.py, which also gets them from the command line."""
+    _no_unknown("phones", t, {"enabled", "server", "page"})
+    enabled = t.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise ConfigError("phones.enabled must be true or false")
+    return PhonesConfig(
+        enabled, _str(t, "phones", "server", default=PHONE_SERVER), _str(t, "phones", "page", default=PHONE_PAGE)
+    )
 
 
 def _clips(t: dict[str, Any], arm: str, base_dir: Path) -> ClipsConfig:

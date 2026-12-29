@@ -4,7 +4,7 @@
     ur-robot-bridge --config config/arm-a.toml --fake        # in-memory fake robot
     ur-robot-bridge --config config/arm-a.toml --no-window   # no status window, Ctrl+C to quit
     ur-robot-bridge                                          # the settings folder's arm.toml, else the fake robot
-    ur-robot-bridge --fake --phones https://SERVER           # let a phone drive the fake robot, through a room
+    ur-robot-bridge --fake --no-window --phones               # let phones drive the fake robot, with no window to press the button in
     ur-robot-bridge --status                                 # is a bridge running?
     ur-robot-bridge --stop                                   # stop the arm and quit a running bridge
 
@@ -31,7 +31,7 @@ from .driver.base import DriverError
 from .driver.fake import FakeDriver
 from .limits import MotionRefused
 from .phones import PhoneSettings, Phones, page_address
-from .room import RoomError, room_server
+from .room import NOT_ARMS, RoomError, room_server
 from .servers import PortInUse, Servers
 
 log = logging.getLogger("ur_robot_bridge")
@@ -46,8 +46,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", help="path to the arm's TOML config file")
     parser.add_argument("--fake", action="store_true", help="use the in-memory fake robot")
     parser.add_argument("--no-window", action="store_true", help="run without the status window")
-    parser.add_argument("--phones", metavar="SERVER", help="make it possible to let phones in, through this P5PhoneShare server (fake robot only, a trial)")
-    parser.add_argument("--phone-page", metavar="ADDRESS", default="", help="the page the window's code opens on a phone")
+    parser.add_argument("--phones", metavar="SERVER", nargs="?", const="", help="let phones in through this server, or the config's. Without a window they are let in at once")
+    parser.add_argument("--phone-page", metavar="ADDRESS", help="the page the window's code opens on a phone")
     parser.add_argument("--status", action="store_true", help="show whether a bridge is running, then exit")
     parser.add_argument("--stop", action="store_true", help="stop the arm and quit a running bridge, then exit")
     parser.add_argument("--verbose", action="store_true", help="log more detail")
@@ -67,8 +67,7 @@ def main(argv: list[str] | None = None) -> int:
 
     window = not args.no_window
     try:
-        phones = PhoneSettings(room_server(args.phones), page_address(args.phone_page)) if args.phones else None
-        bridge, driver_name, config = _prepare(args)
+        bridge, driver_name, config, phones = _prepare(args)
     except (StartupError, RoomError) as e:
         return _fail(str(e), window)
     run = _run_window if window else _run_headless
@@ -97,7 +96,20 @@ def _config_choice(args) -> tuple[Path, bool, str | None]:
     return paths.example_config_path(), True, note
 
 
-def _prepare(args) -> tuple[Bridge, str, object]:
+def _phone_settings(args, config, fake: bool) -> PhoneSettings | None:
+    """How phones can be let in, or None where they cannot. An arm never offers it."""
+    asked = args.phones is not None
+    if not fake and not config.robot.is_local_sim:
+        if asked:
+            raise RoomError(f"{NOT_ARMS}.")
+        return None
+    if not asked and not config.phones.enabled:
+        return None
+    page = config.phones.page if args.phone_page is None else args.phone_page
+    return PhoneSettings(room_server(args.phones or config.phones.server), page_address(page), asked and args.no_window)
+
+
+def _prepare(args) -> tuple[Bridge, str, object, PhoneSettings | None]:
     """Load the config, check no other bridge runs, and connect to the robot."""
     config_path, fake, note = _config_choice(args)
     log.info("Config: %s", config_path)
@@ -105,8 +117,7 @@ def _prepare(args) -> tuple[Bridge, str, object]:
         config = load_config(config_path)
     except ConfigError as e:
         raise StartupError(f"Config error: {e}") from None
-    if args.phones and not fake:  # before connecting to anything
-        raise StartupError("Phones only work with the fake robot for now. Add --fake.")
+    phones = _phone_settings(args, config, fake)  # before connecting to anything
     for w in config.warnings:
         log.warning(w)
 
@@ -139,7 +150,7 @@ def _prepare(args) -> tuple[Bridge, str, object]:
     except (MotionRefused, DriverError) as e:
         bridge.shutdown()
         raise StartupError(f"Cannot start: {e}") from None
-    return bridge, driver_name, config
+    return bridge, driver_name, config, phones
 
 
 def _check_single_instance(config) -> None:
@@ -223,7 +234,7 @@ async def _serve(
     loop = asyncio.get_running_loop()
     if handle_signals:
         log.info("Press Ctrl+C to stop")
-        if servers.phones is not None:  # there is no window to press the button in
+        if phones is not None and phones.open_at_start:
             await servers.phones.open()
         for sig in (signal.SIGINT, signal.SIGTERM):
             try:

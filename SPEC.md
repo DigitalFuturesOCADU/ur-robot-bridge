@@ -197,7 +197,7 @@ The student version is the website's Messages page, [site/messages.html](site/me
 
 Each bridge drives one arm, so addresses carry no arm name.
 
-Default ports, to confirm: OSC in 9000, OSC out 9001, HTTP and WebSocket 8765. All servers bind to localhost. A board reaches the bridge through a program on the laptop, over USB or Bluetooth, as `examples/arduino` does. Senders on the network, such as an ESP32 on Wi-Fi or a phone, need a later opt-in `bind` setting that the window shows clearly.
+Default ports, to confirm: OSC in 9000, OSC out 9001, HTTP and WebSocket 8765. All servers bind to localhost. A board reaches the bridge through a program on the laptop, over USB or Bluetooth, as `examples/arduino` does. A phone joins a room that the bridge opens, section 5b. Senders on the network that cannot do that, such as an ESP32 on Wi-Fi, need a later opt-in `bind` setting that the window shows clearly.
 
 - The WebSocket is at `ws://localhost:8765/ws`. `http://localhost:8765/status` returns a JSON snapshot of the bridge.
 - `/state` goes out 30 times a second, to OSC out and to every WebSocket client. `/status` goes out when something changes. Repeated rejections and clamping are reported at most once a second.
@@ -216,6 +216,19 @@ The arms carry a Robotiq 2F-140. The bridge drives it through the Robotiq Grippe
 - **Activation.** A Robotiq gripper must be activated after power-up, which opens and closes the fingers fully once. The bridge never activates it on its own. The window's Activate button or the pendant does.
 - **Feedback.** `/gripper/state` reports the opening as the gripper measures it, whether the fingers stopped on an object, whether they are moving, and whether the gripper is ready for moves.
 - **Testing.** URSim runs the URCap but has no gripper behind it, so it answers `?` and the window says so. Gripper behaviour is tested with a fake gripper and a stand-in URCap socket, and needs a hardware check. The register mapping is linear between Robotiq's published ranges for speed (30 to 250 mm/s) and force (10 to 125 N).
+
+### 5b. Phones
+
+A phone joins a **room** on a P5PhoneShare server, from the [p5-phone](https://github.com/npuckett/p5-phone) repository, and the bridge joins it too, over an outgoing connection. The bridge opens no port for this. The plan and the reasons are in [docs/PHONES_PLAN.md](docs/PHONES_PLAN.md).
+
+- **Where it works.** The fake robot, and URSim on the same computer. The code refuses an arm, and a simulator's setting that leads to another computer counts as an arm.
+- **Opening.** Only the window's Let phones in opens a room, or `--phones` in a run without a window. Every room is new. Its name is made from a secret key, and a server that knows room owners uses the key to show phones which member is the robot.
+- **One driver.** `seat.py` holds who drives. The first to touch drives, or the window gives turns. Messages that move the arm count from the driver only, and go through `Bridge.handle` like any sender's.
+- **Listening.** The bridge listens to this laptop or to phones, not both. The arm stops at each switch.
+- **Stopping.** Anyone in the room can stop, and only the window clears it. The arm also stops when the driver leaves, loses the connection or loses the turn, and when the bridge loses the room.
+- **Late targets.** A `/target` or `/look` from a phone carries the phone's time. One that comes 0.2 s later than that phone's usual is dropped.
+- **Messages.** Phones can send `/target`, `/look`, `/move`, `/pose`, `/clip/play`, `/clip/stop`, `/gripper`, `/gripper/open`, `/gripper/close` and `/stop`, and `/drive/ask` and `/drive/give` for turns. They get `/state` 5 times a second, `/status` and `/workspace`.
+- **Pages.** `templates/_shared/phone-robot.js` is the phone's side. The site's `remote/` and each phone starter carry a copy.
 
 ## 6. Status window and lifecycle
 
@@ -315,6 +328,11 @@ max_force = 40.0          # N, grip force cap
 [network]
 bind = "127.0.0.1"
 allowed_origins = []      # extra web pages allowed to open a WebSocket
+
+[phones]
+enabled = true            # false hides the window's Phones section
+# server = "https://..."  # the P5PhoneShare server. The default is in config.py
+# page = "https://..."    # the page the code opens. Default: the site's remote
 ```
 
 ## 8. Builds
@@ -337,7 +355,7 @@ allowed_origins = []      # extra web pages allowed to open a WebSocket
 5. **Clips.** Record against URSim joint data, playback with start-pose move.
 6. **Builds.** Signed macOS and Windows builds with smoke test.
 7. **Hardware.** Supervised tests on a UR10e. Servo tuning, Local mode behaviour, touch thresholds.
-8. **Examples.** Senders and a starter template for p5.js, Processing, TouchDesigner, Unity, Blender, Python and three.js, each template with an `AGENTS.md` for coding agents. A skill in `skills/ur-robot-bridge` gives agents the same guide in any project, and a script that checks a program against the fake robot by reading `/status`. Arduino examples over USB and Bluetooth go through a program on the laptop. Phone tilt and ESP32 on Wi-Fi wait for the opt-in network setting and a test on the lab network.
+8. **Examples.** Senders and a starter template for p5.js, Processing, TouchDesigner, Unity, Blender, Python and three.js, each template with an `AGENTS.md` for coding agents. A skill in `skills/ur-robot-bridge` gives agents the same guide in any project, and a script that checks a program against the fake robot by reading `/status`. Arduino examples over USB and Bluetooth go through a program on the laptop. ESP32 on Wi-Fi waits for the opt-in network setting and a test on the lab network. Phones have their own starters, section 5b.
 
 ## 10. Open questions
 

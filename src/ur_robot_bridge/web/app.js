@@ -338,7 +338,8 @@ function renderPhones(s) {
   drawCode(phones.connected ? phones.link : null);
   $("phones-copy").disabled = !phones.link;
   setText("phones-name", phones.short);
-  setText("phones-link", !phones.connected ? "Connecting to the phone server" : phones.link ? "" : "Set the page the code opens, below.");
+  setText("phones-link", !phones.connected ? "Connecting to the phone server" : !phones.link ? "Set the page the code opens, below."
+    : phones.page_local ? "This page is only on this laptop, so a phone cannot open it. Use Copy link here." : "");
   const driver = phones.members.find((m) => m.driving);
   setText("phones-driver", s.listening !== "phones" ? "Phones are ignored while the bridge listens to this laptop."
     : driver ? `${driver.name} is driving.` : "Nobody is driving.");

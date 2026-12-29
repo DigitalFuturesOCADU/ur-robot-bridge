@@ -43,7 +43,7 @@ def site_nav(text):
 def test_the_site_has_its_pages():
     names = {p.name for p in PAGES}
     for name in ["index.html", "install.html", "simulator.html", "using.html", "messages.html",
-                 "examples.html", "make.html", "how-it-works.html", "animaquina.html"]:
+                 "examples.html", "make.html", "phones.html", "how-it-works.html", "animaquina.html"]:
         assert name in names
 
 

@@ -89,3 +89,11 @@ bind = "127.0.0.1"
 # Web pages that may open a WebSocket to the bridge, beyond local pages, files
 # opened from disk, and the p5.js editor, which are always allowed.
 allowed_origins = []
+
+[phones]
+# Phones join by scanning the code in the window, once someone there lets them
+# in. They work with the fake robot and with URSim on this laptop, not with an arm.
+enabled = true
+# Both have a default. Set them to use another server, or to open your own page.
+# server = "https://your-server.workers.dev"
+# page = "https://you.github.io/your-page/"

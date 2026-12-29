@@ -12,8 +12,9 @@ from typing import Any, Callable
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .bridge import Bridge
+from .config import LOOPBACK
 from .messages import Message
-from .room import Room, RoomError, room_server
+from .room import Room, RoomError, check_kind, room_server
 
 SHARE_KEYS = {"shareHost", "room", "app", "host", "shareRoom", "shareApp"}  # what p5-phone reads
 CALL_TIMEOUT_S = 5.0
@@ -23,6 +24,7 @@ CALL_TIMEOUT_S = 5.0
 class PhoneSettings:
     server: str
     page: str = ""  # the page the code opens
+    open_at_start: bool = False  # for a run without a window, which has no button to press
 
 
 def page_address(address: str) -> str:
@@ -39,8 +41,7 @@ def page_address(address: str) -> str:
 
 class Phones:
     def __init__(self, bridge: Bridge, settings: PhoneSettings) -> None:
-        if not bridge.is_fake:
-            raise RoomError("Phones only work with the fake robot for now")
+        check_kind(bridge)
         self._bridge = bridge
         self._server = room_server(settings.server)
         self._page = page_address(settings.page)
@@ -70,7 +71,8 @@ class Phones:
             self.room.publish(msg)
 
     def info(self) -> dict[str, Any]:
-        info: dict[str, Any] = {"open": False, "server": self._server, "page": self._page}
+        local = urlsplit(self._page).hostname in LOOPBACK
+        info: dict[str, Any] = {"open": False, "server": self._server, "page": self._page, "page_local": local}
         room = self.room
         if room is not None:
             info.update(room.info(), open=True)

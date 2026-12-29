@@ -1,10 +1,11 @@
-"""Drive the fake robot from a phone. A trial, see docs/PHONES_PLAN.md.
+"""Try a phone page from this repository on a real phone, with the fake robot.
 
-    uv run python prototypes/phones/start.py
+    uv run python scripts/try_phones.py                            # the site's remote
+    uv run python scripts/try_phones.py templates/phone-p5js-turns
 
-Opens the bridge with the fake robot and serves the phone page to this Wi-Fi
-network. Press Let phones in, in the bridge's window, and scan the code with a
-phone on the same network. Closing the window ends everything.
+Opens the bridge with the fake robot and serves the page to this Wi-Fi network.
+Press Let phones in, in the bridge's window, and scan the code with a phone on
+the same network. Closing the window ends everything.
 """
 
 from __future__ import annotations
@@ -20,12 +21,11 @@ import threading
 import time
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-CONFIG = HERE.parent.parent / "config" / "arm-a.example.toml"
-SERVER = "https://p5-phone-share.npuckett.workers.dev"  # Atelier 1's, for testing
+REPO = Path(__file__).resolve().parent.parent
+CONFIG = REPO / "config" / "arm-a.example.toml"
 
-sys.path.insert(0, str(HERE.parent.parent / "src"))
-from ur_robot_bridge.config import load_config  # noqa: E402
+sys.path.insert(0, str(REPO / "src"))
+from ur_robot_bridge.config import PHONE_SERVER, load_config  # noqa: E402
 from ur_robot_bridge.instance import running_status  # noqa: E402
 
 
@@ -50,18 +50,21 @@ def wifi_address() -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Drive the fake robot from a phone.")
-    parser.add_argument("--server", default=SERVER, help="the P5PhoneShare server")
+    parser.add_argument("page", nargs="?", type=Path, default=REPO / "site" / "remote", help="the page's folder")
+    parser.add_argument("--server", default=PHONE_SERVER, help="the P5PhoneShare server")
     parser.add_argument("--port", type=int, default=8020, help="the phone page's port")
     parser.add_argument("--local", action="store_true", help="serve the page to this computer only")
     parser.add_argument("--no-window", action="store_true", help="run the bridge without its window")
     args = parser.parse_args()
 
+    if not (args.page / "index.html").is_file():
+        parser.error(f"There is no index.html in {args.page}")
     port = load_config(CONFIG).ports.http
     if running_status(port) is not None:
         print("A bridge is already running. Close it first.", file=sys.stderr)
         return 1
     host = "127.0.0.1" if args.local else wifi_address()
-    pages = http.server.ThreadingHTTPServer((host, args.port), functools.partial(Page, directory=HERE / "page"))
+    pages = http.server.ThreadingHTTPServer((host, args.port), functools.partial(Page, directory=args.page))
     threading.Thread(target=pages.serve_forever, daemon=True).start()
 
     command = [sys.executable, "-m", "ur_robot_bridge", "--config", str(CONFIG), "--fake", "--phones", args.server, "--phone-page", f"http://{host}:{args.port}/"]

@@ -3,6 +3,8 @@
 import asyncio
 import json
 import time
+from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs
 
 import aiohttp
@@ -11,6 +13,7 @@ from aiohttp import web
 
 from ur_robot_bridge import app as bridge_app
 from ur_robot_bridge.bridge import Bridge
+from ur_robot_bridge.config import PHONE_PAGE, PHONE_SERVER, load_config
 from ur_robot_bridge.driver.fake import FakeDriver
 from ur_robot_bridge.messages import Message
 from ur_robot_bridge.phones import PhoneSettings, Phones, page_address
@@ -21,6 +24,7 @@ from ur_robot_bridge.window_api import WindowApi
 
 from .test_servers import make_config_with_free_ports
 
+EXAMPLE = Path(__file__).resolve().parents[1] / "config" / "arm-a.example.toml"
 NEAR = [2, -65, 40]  # cm, 2 cm from where the fake arm starts
 
 
@@ -346,17 +350,57 @@ class NotTheFakeDriver(FakeDriver):
     pass
 
 
-def test_a_room_opens_only_for_the_fake_robot():
-    config = make_config_with_free_ports()
-    with pytest.raises(RoomError, match="fake robot"):
-        Room(Bridge(config, NotTheFakeDriver(pose=(0.0, -0.65, 0.4, 3.1416, 0.0, 0.0))), "https://example.workers.dev")
+@pytest.mark.parametrize("robot, kind", [
+    ({"target": "sim"}, "sim"),
+    ({"target": "robot", "host": "arm.invalid"}, "real"),
+    ({"target": "sim", "sim_host": "arm.invalid"}, "real"),  # a simulator's setting that leads off this computer
+])  # fmt: skip
+def test_a_room_never_opens_for_an_arm(robot, kind):
+    config = make_config_with_free_ports(robot={"name": "test", **robot})
+    bridge = Bridge(config, NotTheFakeDriver(pose=(0.0, -0.65, 0.4, 3.1416, 0.0, 0.0)))
+    assert bridge.robot_kind == kind
+    settings = PhoneSettings("https://example.workers.dev")
+    if kind == "sim":
+        assert Room(bridge, settings.server) and Phones(bridge, settings)
+        return
+    for make in (lambda: Room(bridge, settings.server), lambda: Phones(bridge, settings)):
+        with pytest.raises(RoomError, match="not with an arm"):
+            make()
 
 
-def test_phones_without_fake_refuses_before_connecting(monkeypatch, capsys):
+def test_phones_on_an_arm_refuses_before_connecting(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(bridge_app, "_check_single_instance", lambda config: pytest.fail("went on to connect"))
-    config = "config/arm-a.example.toml"
-    assert bridge_app.main(["--config", config, "--no-window", "--phones", "https://example.workers.dev"]) == 1
-    assert "only work with the fake robot" in capsys.readouterr().err
+    text = EXAMPLE.read_text(encoding="utf-8")
+    config = tmp_path / "arm.toml"
+    config.write_text(text.replace('target = "sim"', 'target = "robot"').replace('host = ""', 'host = "arm.invalid"', 1))
+    assert load_config(config).robot.address == "arm.invalid"
+    assert bridge_app.main(["--config", str(config), "--no-window", "--phones"]) == 1
+    assert "not with an arm" in capsys.readouterr().err
+
+
+def phone_settings(*argv, robot=None, phones=None):
+    config = make_config_with_free_ports(**({"robot": robot} if robot else {}), **({"phones": phones} if phones else {}))
+    args = SimpleNamespace(phones=None, phone_page=None, no_window=False)
+    for key, value in argv:
+        setattr(args, key, value)
+    return bridge_app._phone_settings(args, config, fake=robot is None)
+
+
+def test_the_window_offers_phones_unless_the_config_says_no_or_it_drives_an_arm():
+    settings = phone_settings()
+    assert settings == PhoneSettings(PHONE_SERVER, PHONE_PAGE, open_at_start=False)
+    assert phone_settings(robot={"name": "a", "target": "sim"}) == settings
+    assert phone_settings(robot={"name": "a", "target": "robot", "host": "arm.invalid"}) is None
+    assert phone_settings(phones={"enabled": False}) is None
+    mine = {"server": "https://mine.workers.dev", "page": "https://me.github.io/piece/"}
+    assert phone_settings(phones=mine) == PhoneSettings(mine["server"], mine["page"])
+
+
+def test_only_asking_for_phones_lets_them_in_without_a_window():
+    assert not phone_settings(("no_window", True)).open_at_start
+    assert phone_settings(("no_window", True), ("phones", "")).open_at_start
+    assert not phone_settings(("phones", "")).open_at_start  # the window has the button
+    assert phone_settings(("phones", "http://127.0.0.1:8787")).server == "http://127.0.0.1:8787"
 
 
 def test_the_server_address_must_be_https():
@@ -535,7 +579,7 @@ def test_phones_start_closed():
     config = make_config_with_free_ports()
     bridge = Bridge(config, FakeDriver(pose=(0.0, -0.65, 0.4, 3.1416, 0.0, 0.0)))
     phones = Phones(bridge, PhoneSettings("https://example.workers.dev"))
-    assert phones.info() == {"open": False, "server": "https://example.workers.dev", "page": ""}
+    assert phones.info() == {"open": False, "server": "https://example.workers.dev", "page": "", "page_local": False}
     assert bridge.listening == "laptop"
     assert page_address("") == ""
 

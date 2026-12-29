@@ -1,0 +1,60 @@
+def pick_and_place():
+  # Gripper steps, added by gripper_export.py. They talk to the Robotiq
+  # Grippers URCap on this controller.
+  def gripper_problem(what):
+    stopl(1.0)
+    popup(what, "Gripper", error=True, blocking=True)
+    halt
+  end
+  def gripper_start():
+    if not socket_open("127.0.0.1", 63352, "gripper"):
+      gripper_problem("The Robotiq Grippers URCap does not answer. The program has stopped.")
+    end
+    if socket_get_var("STA", "gripper") != 3:
+      gripper_problem("The gripper is not activated. Activate it, then run the program again.")
+    end
+  end
+  def gripper_move(command, position):
+    # Send the move, then wait until the fingers arrive or meet an object.
+    socket_send_line(command, "gripper")
+    local reply = socket_read_byte_list(3, "gripper", 2.0)
+    if reply[0] != 3:
+      gripper_problem("The gripper did not take a command. The program has stopped.")
+    end
+    local waited = 0
+    while socket_get_var("PRE", "gripper") != position and waited < 2:
+      sleep(0.02)
+      waited = waited + 0.02
+    end
+    sleep(0.1)
+    while socket_get_var("OBJ", "gripper") == 0 and waited < 10:
+      sleep(0.02)
+      waited = waited + 0.02
+    end
+    if waited >= 10 or socket_get_var("PRE", "gripper") != position or socket_get_var("STA", "gripper") != 3:
+      gripper_problem("The gripper did not finish its move. The program has stopped.")
+    end
+  end
+  gripper_start()
+  popup("Press OK to start program", "pick_and_place", blocking=True)
+  movej([1.299572, -1.668186, 1.808510, -1.711121, -1.570796, 2.870369], a=1.4000, v=1.0500, r=0.000000)
+  E_SPEED = 0
+  E_ENABLE = False
+  F_SPEED = 0
+  movel(p[0.000000, -0.650000, 0.400000, 3.141593, 0.000000, 0.000000], a=0.2000, v=0.0500, r=0)
+  # Point 1: open
+  gripper_move("SET POS 0 SPE 81 FOR 67 GTO 1", 0)
+  movel(p[0.100000, -0.650000, 0.400000, 3.141593, 0.000000, 0.000000], a=0.2000, v=0.0500, r=0.001000)
+  movel(p[0.100000, -0.650000, 0.280000, 3.141593, 0.000000, 0.000000], a=0.2000, v=0.0500, r=0)
+  # Point 3: close
+  gripper_move("SET POS 255 SPE 81 FOR 67 GTO 1", 255)
+  movel(p[0.100000, -0.650000, 0.400000, 3.141593, 0.000000, 0.000000], a=0.2000, v=0.0500, r=0.001000)
+  movel(p[-0.100000, -0.650000, 0.400000, 3.141593, 0.000000, 0.000000], a=0.2000, v=0.0500, r=0.001000)
+  movel(p[-0.100000, -0.650000, 0.280000, 3.141593, 0.000000, 0.000000], a=0.2000, v=0.0500, r=0)
+  # Point 6: close to 0.40
+  gripper_move("SET POS 102 SPE 81 FOR 67 GTO 1", 102)
+  movel(p[-0.100000, -0.650000, 0.400000, 3.141593, 0.000000, 0.000000], a=0.2000, v=0.0500, r=0.001000)
+  movej([1.299572, -1.668186, 1.808510, -1.711121, -1.570796, 2.870369], a=1.4000, v=1.0500, r=0.000000)
+  popup("Program complete", "pick_and_place", blocking=False)
+end
+pick_and_place()

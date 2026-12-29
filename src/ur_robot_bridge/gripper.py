@@ -227,14 +227,14 @@ class RobotiqGripper(GripperDevice):
         return None  # "?" when no gripper answers, as in URSim
 
     def _poll(self) -> None:
-        sta, obj, pos, flt = (self._get(v) for v in ("STA", "OBJ", "POS", "FLT"))
-        if None in (sta, obj, pos, flt):
+        sta, gto, obj, pos, flt = (self._get(v) for v in ("STA", "GTO", "OBJ", "POS", "FLT"))
+        if None in (sta, gto, obj, pos, flt):
             self._set(found=False, active=False, moving=False, holding=False)
             return
         self._set(
             found=True,
             active=sta == 3,
-            moving=obj == 0,
+            moving=gto == 1 and obj == 0,  # OBJ is also 0 before the first move
             holding=obj in (1, 2),
             closed=pos / 255,  # type: ignore[operator]
             fault=flt,

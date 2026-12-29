@@ -34,7 +34,7 @@ class Robot:
     """The gripper's port and the dashboard's, on free local ports."""
 
     def __init__(self):
-        self.values = {"STA": 3, "OBJ": 3, "POS": 51}
+        self.values = {"STA": 3, "GTO": 1, "OBJ": 3, "POS": 51}
         self.safety, self.sets = "NORMAL", []
         robot = self
 
@@ -131,6 +131,14 @@ def test_turning_it_off_stops_moving_fingers(control, robot):
     robot.values.update(OBJ=0, POS=90)
     control.stop()
     assert robot.sets == ["SET POS 90 GTO 1"]
+
+
+def test_it_is_not_moving_before_its_first_move(control, robot):
+    robot.values.update(GTO=0, OBJ=0)   # as just after activation
+    started(control)
+    assert "still" in control.status()
+    control.stop()
+    assert robot.sets == []
 
 
 def test_turning_it_off_keeps_a_grip(control, robot):

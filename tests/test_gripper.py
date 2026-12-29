@@ -283,9 +283,25 @@ def test_robotiq_connection_stays_up_after_a_move(ack):
         g.close()
 
 
+def test_robotiq_is_not_moving_before_its_first_move():
+    urcap = FakeURCap()
+    urcap.vars.update(OBJ=0, GTO=0)  # as just after activation
+    urcap.start()
+    g = RobotiqGripper("127.0.0.1", M, port=urcap.port)
+    g.start()
+    try:
+        assert wait_for(lambda: g.state().active)
+        assert not g.state().moving
+        g.send_hold()
+        time.sleep(0.2)
+        assert not any(line.startswith("SET") for line in urcap.lines)
+    finally:
+        g.close()
+
+
 def test_robotiq_hold_sets_the_current_position_only_while_moving():
     urcap = FakeURCap()
-    urcap.vars.update(OBJ=0, POS=90)  # moving
+    urcap.vars.update(GTO=1, OBJ=0, POS=90)  # moving
     urcap.start()
     g = RobotiqGripper("127.0.0.1", M, port=urcap.port)
     g.start()

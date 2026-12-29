@@ -114,12 +114,13 @@ class Link:
     def _poll(self):
         if self._get("STA") != 3:
             raise LinkError("The gripper is not activated. Activate it on the pendant")
-        obj, self.reported = self._get("OBJ"), self._get("POS") / 255
-        self.moving, self.holding = obj == 0, obj in (1, 2)
+        go, obj, self.reported = self._get("GTO"), self._get("OBJ"), self._get("POS") / 255
+        # OBJ is also 0 before the first move after activation. GTO is 0 then.
+        self.moving, self.holding = go == 1 and obj == 0, obj in (1, 2)
 
     def _hold(self):
         """Stop a move in progress where it is. Fingers at rest or on an object already stay put."""
-        if self.ready and self._get("STA") == 3 and self._get("OBJ") == 0:
+        if self.ready and self._get("STA") == 3 and self._get("GTO") == 1 and self._get("OBJ") == 0:
             self._set(f"SET POS {self._get('POS')} GTO 1")
 
     def _get(self, name):

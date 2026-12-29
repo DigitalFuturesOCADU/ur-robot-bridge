@@ -15,7 +15,7 @@ How we control a Robotiq 2F-140 on a UR10e beside Animaquina. It changes nothing
 
 ## Live control
 
-The Robotiq URCap listens on the robot controller, port 63352, and takes short lines of text. This connection is separate from the arm's, so the gripper can move while RTDE or a script runs the arm. A web page cannot open this kind of connection itself, so it belongs in whatever part of the app talks to the robot.
+The Robotiq URCap listens on the robot controller, port 63352, and takes short lines of text. This connection is separate from the arm's, so for us the gripper could move while RTDE or a script ran the arm. We used it from Python, inside Blender and in our bridge. We have not tried it from a web app.
 
     SET POS 255 SPE 81 FOR 67 GTO 1     move, 0 is open and 255 is closed
     GET STA                             3 is activated and ready

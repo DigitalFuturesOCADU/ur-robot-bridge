@@ -98,7 +98,8 @@ def test_the_fingers_follow_the_bridge(script):
 
                 await until(arrived)
                 assert len(seen) > 5, "the fingers should move there, not jump"
-                assert "still" in live.status()[0]
+                # The bridge can still say "moving" when the fingers are nearly there.
+                await until(lambda: live.tick() and "still" in live.status()[0])
                 assert script.bpy.body.tagged > 5
             finally:
                 await asyncio.to_thread(live.stop)

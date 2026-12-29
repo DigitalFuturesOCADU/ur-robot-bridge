@@ -127,7 +127,7 @@ def check():
     props = getattr(bpy.context.scene, "animaquina", None)
     if props is None or not len(props.robots):
         raise Stop("Animaquina is on, but does not find the arm in the station file. Ask the course staff.")
-    for panel in ("STATION_PT_gripper", "STATION_PT_gripper_export"):
+    for panel in ("STATION_PT_gripper", "STATION_PT_gripper_control", "STATION_PT_gripper_export"):
         if not hasattr(bpy.types, panel):
             raise Stop("The Gripper tab did not load. Ask the course staff.")
 

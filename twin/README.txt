@@ -19,6 +19,10 @@ The gripper opens and closes, can be keyframed, and can show the bridge's
 gripper live. The live display only listens, and so far it has only been
 tested with the bridge's fake gripper.
 
+It can also control the gripper on a robot live, beside Animaquina's link to
+the arm, from the slider or keyframes. This moves the real gripper. It has run
+in URSim, not with a real gripper. Use it on a lab arm only with lab staff.
+
 The Gripper tab can also export a robot program with gripper steps. That has
 been run in the URSim simulator, not with a real gripper. The program checks
 that the gripper is ready and nothing else. Try yours in URSim and review it

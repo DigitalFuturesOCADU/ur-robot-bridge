@@ -339,10 +339,31 @@
     </div>
   </section>
 
+  <section class="step" id="s-gripper-control" data-title="Control the gripper live">
+    <div class="step-head"><span class="num"></span><h3>Control the gripper live</h3></div>
+    <p>Blender can also move the gripper on the robot directly, while Animaquina is connected to the arm. The gripper then follows <span class="ui">Amount</span>, from the slider or from keyframes as they play. Try it with the URSim simulator first.</p>
+    <ol>
+      <li>Activate the gripper on the pendant.</li>
+      <li>In the Animaquina tab, set the robot's address. For URSim on your own computer it is <code>127.0.0.1</code>.</li>
+      <li>In the <span class="ui">Gripper</span> tab, find <span class="ui">Control the gripper</span> and click the button. Read the message, then confirm. Nothing moves yet, and the slider jumps to where the real fingers are.</li>
+      <li>Drag <span class="ui">Amount</span>, or play your keyframes. Click <span class="ui">Stop control</span> to turn it off.</li>
+    </ol>
+    <ul>
+      <li><strong>Turning it off stops moving fingers.</strong> If they hold an object, they keep holding it. Closing Blender or opening another file turns it off too.</li>
+      <li><strong>It turns itself off</strong> if the robot reports a stop, the connection is lost, or the gripper is no longer ready. It does not turn itself back on.</li>
+      <li><strong>Use one program for the gripper at a time.</strong> Close UR Robot Bridge first.</li>
+    </ul>
+    <div class="callout warn">
+      <strong>This moves the real gripper.</strong>
+      <p>It has run in URSim, not with a real gripper yet. Use it on a lab arm only together with lab staff, and keep hands clear of the fingers.</p>
+    </div>
+  </section>
+
   <section class="step" id="s-bridge" data-title="Animaquina and the bridge">
     <div class="step-head"><span class="num"></span><h3>Know how Animaquina and the bridge fit together</h3></div>
     <p>Animaquina can also connect to a robot and drive it live. This guide stops short of that on purpose. Before you plan around it, know the following:</p>
     <ul>
+      <li><strong>Puppet Mode has no speed limit of its own.</strong> The arm goes as fast as the target moves, whatever speed is set in Animaquina. In URSim it reached 20 cm/s with 5 cm/s set. Keep keyframes far apart in time.</li>
       <li><strong>Animaquina talks to the robot itself.</strong> It does not go through the bridge, so the bridge's box, speed limits and other checks do not apply to what Animaquina sends.</li>
       <li><strong>One controller, one client.</strong> A UR controller accepts one control connection at a time. The bridge and an Animaquina live link can't drive the same arm at once.</li>
       <li><strong>No robot address is saved in the file.</strong> Connecting to an arm is a lab decision, made with the lab staff and the lab's setup checks.</li>

@@ -308,7 +308,7 @@ if bpy is not None:
         bl_space_type = "VIEW_3D"
         bl_region_type = "UI"
         bl_category = "Gripper"
-        bl_order = 1
+        bl_order = 2
 
         def draw(self, context):
             layout, scene = self.layout, context.scene

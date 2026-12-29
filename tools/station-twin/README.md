@@ -10,11 +10,49 @@ The live display has only been tested with the bridge's fake gripper.
 
 ## The Gripper tab and the setup script
 
-`extension/` makes `gripper_live.py` and `gripper_export.py` into a small Blender extension, so students do not run a script each time they open the file. `scripts/build_site.py` puts the three together in the download, as `station_gripper/`.
+`extension/` makes `gripper_live.py`, `gripper_drive.py` and `gripper_export.py` into a small Blender extension, so students do not run a script each time they open the file. `scripts/build_site.py` puts them together in the download, as `station_gripper/`.
 
 `twin/setup.sh` and `twin/setup.cmd` find Blender and run `twin/setup_station.py` in it. That downloads Animaquina's 0.1.0 release, checks its SHA-256, installs both add-ons, and opens the station file to check them. On a Mac it leaves out `vendor_py`, the release's drivers for Windows, which gives the same add-on as Animaquina's own build script without them. To move to another release, change `VERSION` and `SHA256` there and test again.
 
 Run on a Mac with the real download, in an empty Blender 5.2.0 profile, on December 27, 2026: it installed in about 5 seconds, a second run was fine, and the gripper program it exported was byte for byte the one run on URSim. The Windows script has not been run on Windows yet.
+
+## Live control of the gripper
+
+`gripper_drive.py` makes the gripper on the robot follow `amount`, from the slider or keyframes. Animaquina has no gripper control for UR arms, but it does not need changing. The gripper has its own connection, the URCap's port 63352, so this works beside Animaquina's connection to the arm. It takes the address from Animaquina's settings. It does not go through the bridge.
+
+- It is off until someone turns it on and confirms. It then sets `amount` to the measured opening, and sends nothing until `amount` changes.
+- Speed and force stop at the same caps as in an exported program.
+- It asks the robot's dashboard, port 29999, for the safety status five times a second. On a stop, a lost connection, or a gripper that is not ready, it turns off and does not come back by itself. Turning off stops moving fingers and keeps a grip.
+- It never activates the gripper.
+- The URCap answers a command with `ack` and no line ending. Do not wait for one.
+- Do not run it with the bridge. Both would command the gripper.
+
+Run on URSim 5.26 with the kit's stand-in gripper on December 28, 2026, in Blender 5.2.0 on a Mac:
+
+| Case | Result |
+| --- | --- |
+| Animaquina moving the arm along a path while keyframes play | The arm kept its speed for the whole path. The fingers followed the keyframes |
+| Protective stop with the fingers moving | The fingers stopped, control turned off |
+| Turned on during a protective stop | Refused, with the reason |
+| Blender quit, or another file opened, with the fingers moving | The fingers stopped |
+
+Animaquina's connection used its `urx` driver in that test.
+
+### With Puppet Mode
+
+In Puppet Mode the arm follows Animaquina's target live, so one Blender timeline can move the arm and the gripper. It needs `ur_rtde`, which Animaquina's release bundles for Windows only. On a Mac this was tested with the stock `ur_rtde` 1.6.6 from PyPI, put into the add-on's `vendor_py` folder by hand in a test profile. The setup script does not install it. Animaquina's own Install UR Dependencies button also adds pip to Blender's Python, so it was not used.
+
+Run on URSim 5.26 on December 28, 2026:
+
+| Case | Result |
+| --- | --- |
+| Pick and place, target and gripper keyframed together | The arm followed, and stood still at each point while the fingers moved |
+| Protective stop with both moving | Both stopped. Gripper control turned off |
+| The stop released, with Puppet Mode still on | The arm stayed still. Puppet Mode still said it was running, but the arm no longer followed |
+
+**Puppet Mode ignores Animaquina's speed setting.** With 5 cm/s set, the arm reached 20 cm/s following keyframes 12 cm apart in one second. `ur_rtde` documents the speed and acceleration of `servoL` as not used. The arm goes as fast as the target does, up to Animaquina's largest step and the limits in the robot's own safety configuration. After a stop, turn Puppet Mode off before releasing it. What Animaquina's own Windows build of `ur_rtde` does then has not been tested.
+
+To check on an arm, with lab staff: that a real gripper follows a stream of small changes smoothly, that a grip is kept when control is turned off, and that a protective stop stops the fingers.
 
 ## Gripper steps in an exported program
 

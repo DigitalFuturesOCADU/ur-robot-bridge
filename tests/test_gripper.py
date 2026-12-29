@@ -200,8 +200,11 @@ def test_no_gripper_configured():
 
 
 class FakeURCap(threading.Thread):
-    def __init__(self, answers=True):
+    """Replies as URCap 3.48.0 did in URSim. Its "ack" has no line ending."""
+
+    def __init__(self, answers=True, ack="ack"):
         super().__init__(daemon=True)
+        self.ack = ack
         self.srv = socket.socket()
         self.srv.bind(("127.0.0.1", 0))
         self.srv.listen(1)
@@ -226,12 +229,12 @@ class FakeURCap(threading.Thread):
                     words = text.split()
                     if words[0] == "GET":
                         value = self.vars.get(words[1]) if self.answers else None
-                        reply = f"{words[1]} {value}" if value is not None else f"{words[1]} ?"
+                        reply = f"{words[1]} {value}\n" if value is not None else f"{words[1]} ?\n"
                     else:
                         for k, v in zip(words[1::2], words[2::2]):
                             self.vars[k] = int(v)
-                        reply = "ack"
-                    conn.sendall(reply.encode() + b"\n")
+                        reply = self.ack
+                    conn.sendall(reply.encode())
 
 
 def wait_for(cond, timeout=3.0):
@@ -256,6 +259,26 @@ def test_robotiq_protocol_moves_and_reads_state():
         urcap.vars.update(POS=140, OBJ=2)
         assert wait_for(lambda: g.state().holding)
         assert g.state().closed == pytest.approx(140 / 255)
+    finally:
+        g.close()
+
+
+@pytest.mark.parametrize("ack", ["ack", "ack\n"])
+def test_robotiq_connection_stays_up_after_a_move(ack):
+    urcap = FakeURCap(ack=ack)
+    urcap.start()
+    g = RobotiqGripper("127.0.0.1", M, port=urcap.port)
+    g.start()
+    try:
+        assert wait_for(lambda: g.state().active)
+        g.send_move(GripperMove(1.0, 0.1, 40))
+        assert wait_for(lambda: g.state().requested == 1.0, timeout=0.5)
+        # A stop straight after a move must reach the fingers at once.
+        urcap.vars.update(OBJ=0, POS=90)
+        assert wait_for(lambda: g.state().moving, timeout=0.5)
+        g.send_hold()
+        assert wait_for(lambda: "SET POS 90 GTO 1" in urcap.lines, timeout=0.5)
+        assert g.state().connected and g.state().active
     finally:
         g.close()
 

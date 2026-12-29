@@ -199,15 +199,25 @@ class RobotiqGripper(GripperDevice):
             self._state = replace(self._state, **changes)
 
     def _ask(self, line: str) -> str:
+        """Send a line and return the reply.
+
+        Replies end with a line ending, except "ack", which the URCap sends
+        without one. Waiting for it would time out and drop the connection.
+        """
         assert self._sock is not None
         self._sock.sendall(line.encode() + b"\n")
-        while b"\n" not in self._buf:
+        while True:
+            self._buf = self._buf.lstrip()  # in case a version does end "ack" with one
+            if self._buf.startswith(b"ack"):
+                self._buf = self._buf[3:]
+                return "ack"
+            if b"\n" in self._buf:
+                reply, self._buf = self._buf.split(b"\n", 1)
+                return reply.decode(errors="replace").strip()
             chunk = self._sock.recv(256)
             if not chunk:
                 raise OSError("the URCap closed the connection")
             self._buf += chunk
-        reply, self._buf = self._buf.split(b"\n", 1)
-        return reply.decode(errors="replace").strip()
 
     def _get(self, var: str) -> int | None:
         reply = self._ask(f"GET {var}")

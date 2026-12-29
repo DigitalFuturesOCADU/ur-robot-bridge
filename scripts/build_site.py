@@ -66,6 +66,7 @@ def build() -> list[Path]:
         (REPO / "twin", "ur10e-station-twin"),
         (station / "extension", tab),
         (station / "gripper_live.py", f"{tab}/gripper_live.py"),
+        (station / "gripper_drive.py", f"{tab}/gripper_drive.py"),
         (station / "gripper_export.py", f"{tab}/gripper_export.py"),
     ]))
 
